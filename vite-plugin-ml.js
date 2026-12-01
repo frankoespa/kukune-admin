@@ -224,6 +224,8 @@ export function pedidoDePromo({
   desde = null,
   hasta = null,
   lista = null,
+  minimo = null,
+  maximo = null,
 }) {
   const t = String(tipo || "").toUpperCase();
   if (!t) falla("Falta el tipo de promoción");
@@ -239,6 +241,13 @@ export function pedidoDePromo({
 
   if (!(p > 0)) falla("Falta el precio de la promoción");
   if (l > 0 && p >= l) falla("El precio de la promoción tiene que ser menor al precio publicado");
+  /* El rango que da ML para esa campaña (min/max_discounted_price). Fuera de él
+     contesta "INITIAL PRICE … must be greater than FINAL PRICE", que no se
+     entiende: pasó con Black Friday, máximo $125.130 y se mandó $129.000. */
+  const max = Number(maximo) || 0;
+  const min = Number(minimo) || 0;
+  if (max > 0 && p > max) falla(`En esta campaña Mercado Libre acepta como máximo $${Math.floor(max).toLocaleString("es-AR")}`);
+  if (min > 0 && p < min) falla(`En esta campaña Mercado Libre acepta como mínimo $${Math.ceil(min).toLocaleString("es-AR")}`);
 
   /* El descuento tiene que estar entre 5% y 80%, y si hay precio para los
      mejores compradores (Mercado Puntos nivel 3 a 6) tiene que ser al menos 5%
@@ -298,7 +307,9 @@ const ERRORES_DE_PROMO = {
     "El precio para los mejores compradores tiene que ser al menos 5% más bajo que el general.",
   discount_below_10_percent_difference:
     "Con más de 35% de descuento, el precio para los mejores compradores tiene que ser al menos 10% más bajo.",
-  "423_ENTITY_LOCKED": "La publicación está trabada unos segundos. Probá de nuevo.",
+  INITIAL_PRICE_LOWER_THAN_FINAL_PRICE:
+    "Ese precio está fuera del rango que Mercado Libre acepta en esta campaña: tiene que ser más bajo (mirá el máximo debajo del campo).",
+  "423_ENTITY_LOCKED":"La publicación está trabada unos segundos. Probá de nuevo.",
   /* Lo tira cuando el ítem no es candidato a ese descuento. La causa más común,
      y la que vio Franco, es que YA tiene uno puesto: ML no deja encimar y hay
      que quitarlo primero (por eso el panel ofrece reemplazar). También pide
@@ -334,7 +345,7 @@ export function errorDePromoEnCastellano(datos, status) {
      así que si no hubo match exacto se busca la clave adentro del texto. */
   const texto = codigos.map((c) => String(c)).join(" · ");
   for (const [clave, traducido] of Object.entries(ERRORES_DE_PROMO))
-    if (clave.includes(" ") && texto.includes(clave)) return traducido;
+    if ((clave.includes(" ") || clave.length > 15) && texto.includes(clave)) return traducido;
   if (status === 423) return ERRORES_DE_PROMO["423_ENTITY_LOCKED"];
   if (status === 403) return "La app no tiene permiso para cambiar promociones.";
   const crudo = [datos?.message, ...(Array.isArray(datos?.cause) ? datos.cause.map((c) => c.error_message || c.message) : [])]

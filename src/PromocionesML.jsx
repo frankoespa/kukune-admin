@@ -290,6 +290,8 @@ function Campana({ campana, abierta, datos, perfumes, ajustes, onAbrir, onConfir
             promocionId: campana.id,
             precio: editable ? f.precio : null,
             lista: f.lista,
+            minimo: editable ? f.minimo : null,
+            maximo: editable ? f.maximo : null,
           });
           setHechos((x) => ({
             ...x,
@@ -525,8 +527,20 @@ const Cifra = ({ children, color, titulo, fuerte }) => (
   </div>
 );
 
+/* El rango que da ML para la campaña (`min/max_discounted_price`). Fuera de
+   él ML rechaza con un error confuso ("INITIAL PRICE … must be greater than
+   FINAL PRICE"), así que se avisa acá y no se deja mandar. null = dentro. */
+export function fueraDeRango(f) {
+  const p = Number(f.precio) || 0;
+  if (!(p > 0)) return null;
+  if (f.maximo && p > f.maximo) return `Mercado Libre acepta como máximo ${pesos(f.maximo)} en esta campaña.`;
+  if (f.minimo && p < f.minimo) return `Mercado Libre acepta como mínimo ${pesos(f.minimo)} en esta campaña.`;
+  return null;
+}
+
 function Fila({ f, editable, enVuelo, error, hecho, onEditar, onEntrar, onSalir }) {
   const adentro = yaParticipa(f);
+  const fuera = editable ? fueraDeRango(f) : null;
   return (
     <li
       className="grid items-center rounded-[3px] border py-1"
@@ -571,7 +585,11 @@ function Fila({ f, editable, enVuelo, error, hecho, onEditar, onEntrar, onSalir 
         >
           <NumberCell value={f.precio ?? 0} onChange={(v) => onEditar(f.itemId, v)} />
           {(f.minimo || f.maximo) && (
-            <span className="k-num block px-1 text-right text-[10px]" style={{ color: "var(--humo-claro)" }}>
+            <span
+              className="k-num block px-1 text-right text-[10px]"
+              style={{ color: fuera ? "var(--oxido)" : "var(--humo-claro)" }}
+            >
+              {fuera ? "fuera de " : ""}
               {pesos(f.minimo)}–{pesos(f.maximo)}
             </span>
           )}
@@ -632,7 +650,8 @@ function Fila({ f, editable, enVuelo, error, hecho, onEditar, onEntrar, onSalir 
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={enVuelo || f.ganancia == null}
+                disabled={enVuelo || f.ganancia == null || !!fuera}
+                title={fuera ?? undefined}
                 onClick={() => onEntrar(f, adentro ? "modificar" : "entrar")}
                 className="k-col rounded-[3px] border px-2 py-1 transition disabled:opacity-40"
                 style={{ borderColor: "var(--tinta)", color: "var(--tinta)" }}
@@ -654,6 +673,10 @@ function Fila({ f, editable, enVuelo, error, hecho, onEditar, onEntrar, onSalir 
             {error ? (
               <span className="text-[10.5px] leading-tight" style={{ color: "var(--oxido)" }} title={error}>
                 {error}
+              </span>
+            ) : fuera ? (
+              <span className="text-[10.5px] leading-tight" style={{ color: "var(--oxido)" }}>
+                {fuera}
               </span>
             ) : hecho ? (
               <span
