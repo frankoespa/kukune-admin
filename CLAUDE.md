@@ -949,6 +949,38 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
     https://ayuda.tiendanube.com/es_AR/123465-cupones-y-promociones/cuales-son-las-reglas-para-combinar-descuentos-en-tiendanube
   - Cómo funcionan las promociones y los descuentos:
     https://ayuda.tiendanube.com/es_MX/como-funcionan-las-promociones-y-los-descuentos-en-tiendanube
+  - Cómo definir si el descuento por medio de pago es combinable:
+    https://ayuda.tiendanube.com/123465-cupones-y-promociones/como-definir-si-el-descuento-por-medio-de-pago-es-combinable-con-otros-descuentos
+- **El cartel "Promociones más inteligentes" del panel (visto el 27/11/2026) no
+  cambió ninguna regla**, y se revisó para no volver a preguntárselo: los
+  artículos no tienen fecha de actualización ni mencionan ningún cambio. Lo
+  único que dice de nuevo es que Tiendanube "aplica automáticamente el mejor
+  descuento disponible", y eso es entre promociones **del mismo tipo** (dos de
+  precio, o dos por cantidad): no se suman, **gana la de mayor descuento**. La
+  app nunca simuló dos promociones a la vez, así que el orden de
+  `analisisTiendaNube` (cantidad 2° → cupón 3° → envío gratis 4° → medio de pago
+  5°) sigue siendo el de la ayuda y no hubo nada que corregir.
+- **Lo que esa revisión sí destapó, y la app todavía no contempla:**
+  - **El "precio promocional" es el 1° de la cadena**, un escalón arriba de la
+    promo por cantidad: si un producto lo tiene, **ninguna otra promoción que no
+    esté marcada como combinable le aplica**. Nos pega de lleno porque todos los
+    perfumes llevan `promotional_price` —la promoción inflada del panel de
+    Actualizar y la oferta de verdad—, así que un cupón no combinable podría no
+    estar aplicándose y `impactoDeCupon`, que mide sobre `pagaEnTN`, lo cuenta
+    igual: la app queda **pesimista** (dice que perdés más de lo que perdés).
+    Hay además, por promoción, una opción aparte de "Combinar con": *"Permitir
+    aplicar descuento a productos con precio promocional"*, que elige si el
+    descuento se calcula **sobre el promocional o sobre el precio original** —
+    en "original" el cupón saldría del precio **inflado**, que es peor. Antes de
+    modelar nada de esto hay que mirar cómo están configurados los cupones
+    reales de Franco en el panel.
+  - **El descuento por medio de pago se combina por DEFECTO** con promociones,
+    cupones, envío gratis y precio promocional, y solo se puede desmarcar en el
+    **pago personalizado**, nunca en Pago Nube. O sea que el default
+    `combinable: true` del simulador está bien elegido.
+  - **Contra qué monto se mide el envío gratis mínimo sigue sin estar
+    documentado** (ni antes ni después del cupón): los cuatro artículos no lo
+    dicen, así que el supuesto pesimista de `envioDelCarrito()` queda como está.
 - Tercer canal, después de ML: **un solo precio** (`precioTN`) que tiene que dejar
   la ganancia pedida **pague como pague el cliente**. Viene de una calculadora
   HTML que Franco ya usaba; los casos de prueba de ella son la referencia:
