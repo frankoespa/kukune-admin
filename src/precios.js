@@ -380,12 +380,35 @@ export const costoTNDeForma = (forma, ajustesTN = {}) =>
    Ausente o 0 = como antes: abrir la app no reprecia nada. */
 export const percepcionesTN = (ajustesTN = {}) => Number(ajustesTN.percepciones) || 0;
 
-/* La comisión real de una forma de pago: la suya con IVA y percepciones, más el
-   costo por transacción de Tiendanube (sin IVA). */
+/* La percepción de UNA forma de pago: la suya si la tiene (`forma.percepcion`,
+   fracción, 0 incluido), si no la general de la tienda. No es pareja entre
+   pasarelas: la venta del Lattafa Mayar (01/12/2026, Billetera Virtual con
+   Mercado Pago) cobró 3,46% × 1,21 —solo IVA—, mientras las dos de Pago Nube
+   dieron 1,24. Sin la clave = la general, así que abrir no reprecia nada. */
+export function percepcionDeForma(forma, ajustesTN = {}) {
+  const propia = forma?.percepcion;
+  return propia === undefined || propia === null ? percepcionesTN(ajustesTN) : Number(propia) || 0;
+}
+
+/* La RETENCIÓN de Ingresos Brutos que la pasarela le descuenta al cobro
+   (`forma.retencion`, fracción). Al revés que la percepción, va sobre TODO lo
+   que paga el cliente, no sobre la comisión, y no lleva IVA. Medida en la misma
+   venta del Mayar: Mercado Pago retuvo $919,20 sobre $61.280 = 1,5% ("Retención
+   Impuesto Ingresos Brutos por falta de alta Santiago del Estero"). Depende de
+   la provincia del comprador, así que es una estimación: el número que se carga
+   es el lado seguro. Se cuenta como costo porque, sin alta en esa provincia, no
+   se recupera. Ausente o 0 = nada. */
+export const retencionDeForma = (forma) => Math.max(0, Number(forma?.retencion) || 0);
+
+/* La comisión real de una forma de pago: la suya con IVA y percepción, más el
+   costo por transacción de Tiendanube (sin IVA), más la retención sobre el
+   cobro. Es una tasa sobre lo que paga el cliente: todo lo que la pasarela y
+   Tiendanube descuentan de cada peso cobrado. */
 export function comisionRealTN(forma, ajustesTN = {}) {
   return (
-    (Number(forma.comision) || 0) * (1 + IVA + percepcionesTN(ajustesTN)) +
-    costoTNDeForma(forma, ajustesTN)
+    (Number(forma.comision) || 0) * (1 + IVA + percepcionDeForma(forma, ajustesTN)) +
+    costoTNDeForma(forma, ajustesTN) +
+    retencionDeForma(forma)
   );
 }
 
@@ -491,8 +514,10 @@ export function analisisTiendaNube({ costo, precio, ajustesTN = {}, cupon, forma
        aparte para que el detalle la muestre, pero el total tiene que dar
        `paga * real`: si acá se olvida un sumando, `tasaReal` dice una cosa y
        lo que descuenta dice otra. Ya pasó. */
-    const percepcion = paga * pasarela * percepcionesTN(ajustesTN);
-    const llega = paga - comision - iva - percepcion;
+    const percepcion = paga * pasarela * percepcionDeForma(forma, ajustesTN);
+    // La retención de IIBB va sobre todo el cobro, sin IVA.
+    const retencion = paga * retencionDeForma(forma);
+    const llega = paga - comision - iva - percepcion - retencion;
     // La comisión total de la forma, con IVA y costo TN, sobre el envío del cliente.
     const comisionEnvio = envioCliente * real;
     return {
@@ -506,7 +531,8 @@ export function analisisTiendaNube({ costo, precio, ajustesTN = {}, cupon, forma
       comision,
       iva,
       percepcion,
-      total: comision + iva + percepcion,
+      retencion,
+      total: comision + iva + percepcion + retencion,
       tasaBase: base,
       tasaReal: real,
       llega,

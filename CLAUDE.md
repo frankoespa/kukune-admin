@@ -1125,6 +1125,38 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
     la comprueba. Si se agrega otro sumando a `comisionRealTN`, agregarlo
     también acá.
   - **Franco lo carga él**: es su dato y `datos/` no se toca desde acá.
+- **La percepción no es pareja entre pasarelas, y Mercado Pago además RETIENE
+  sobre el cobro** (venta del Lattafa Mayar, 01/12/2026, Billetera Virtual con
+  Mercado Pago, $61.280 pagados). El detalle de MP dio:
+  - Cargo de Mercado Pago **$2.566,25** = 3,46% × **1,21**: solo IVA, **sin** la
+    percepción del 3% que cobra Pago Nube.
+  - Costo de Tiendanube **$1.225,60** = 2% justo, sin IVA (confirma `costoTN`).
+  - **Retención IIBB "por falta de alta Santiago del Estero" $919,20 = 1,5% de
+    TODO el cobro**, no de la comisión. Depende de la provincia del comprador;
+    las ventas de Pago Nube no la tuvieron. Se cuenta como costo: sin alta en
+    esa provincia no vuelve (a confirmar con el contador).
+  - La app daba $3.855 de descuentos contra $4.711 reales.
+  Por eso las dos van **por forma de pago**: `forma.percepcion` (sobre la
+  comisión, como el IVA; **sin la clave = la general** `ajustesTN.percepciones`,
+  así que abrir no reprecia nada) y `forma.retencion` (sobre lo que paga el
+  cliente, sin IVA; ausente = 0). `percepcionDeForma()` y `retencionDeForma()`
+  en `precios.js`; `comisionRealTN` suma la retención, así que el despeje, la
+  comisión sobre el envío del cliente y el carrito la toman solos, y
+  `analisisTiendaNube` la desglosa en `retencion` (sumada en `total` y restada
+  de `llega`: la identidad `total === paga × tasaReal` sigue valiendo).
+  Columnas "Perc. IIBB" (muestra "gral." mientras hereda) y "Retencion" en las
+  formas, y "incl. $X ret. IIBB" bajo el total del detalle. Probado desde Node y
+  en la copia: con percepción 0 y retención 1,5% la fila de Mercado Pago da que
+  llegan $56.570 contra $56.568,95 reales.
+  - **La retención depende de la provincia del comprador, así que lo cargado es
+    un PROMEDIO, no la tasa de una venta.** Medido sobre las 57 ventas de ML de
+    2026 (Ventas lee la retención real de cada pago de MP): 22 con retención,
+    casi siempre **1,5%** y **3%** cuando la provincia suma "no inscripto" a la
+    sobretasa SIRTAC (Córdoba, Buenos Aires, Chaco); las otras 35, nada. Sobre
+    todo lo cobrado da **0,78%**. Franco cargó **0,8%** y percepción 0 en
+    "Mercado Pago 18 días" (01/12/2026). No mueve ningún precio: los 33
+    calculados igualan la transferencia. Es el reparto de compradores de ML; el
+    de Tiendanube puede ser otro, y se corrige con más ventas de la tienda.
 - Redondea con `redondearPrecio()`, igual que directo y ML (ver "Precios del
   catálogo"), usando el `k` de la forma de pago que manda. Su default es $1.000.
   Antes "Sin redondear" subía al peso siguiente y el `=` podía mostrar 40,4%

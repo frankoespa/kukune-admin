@@ -12,9 +12,11 @@ import {
   indiceFormaTN,
   IVA,
   objetivoTN,
+  percepcionDeForma,
   precioOfertaTN,
   precioTiendaNubeDesdeObjetivo,
   resultadoDeCanal,
+  retencionDeForma,
 } from "./precios";
 import { pctSinMiles } from "./numeros";
 
@@ -153,7 +155,7 @@ export function AjustesTiendaNube({ tn, onCambiar, onConfirmar, categorias = nul
         {/* Va aparte de la comision de cada forma a proposito: en la forma se
             ve la tasa que publica la pasarela, que es la referencia, y esto lo
             agrega Tiendanube en la factura para todas por igual. */}
-        <div className="block" title="Lo que Tiendanube suma a la factura de la comision ademas del IVA, porque actua como agente de percepcion. Se calcula sobre el mismo neto que el IVA. En una venta real de 6 cuotas con Pago Nube dio 3%: lo descontado sobre la tasa publicada daba 1,24 y no 1,21.">
+        <div className="block" title="Lo que Tiendanube suma a la factura de la comision ademas del IVA, porque actua como agente de percepcion. Se calcula sobre el mismo neto que el IVA. En una venta real de 6 cuotas con Pago Nube dio 3%: lo descontado sobre la tasa publicada daba 1,24 y no 1,21. Vale para las formas que no tengan la suya (Mercado Pago no la cobra: cargale 0 en su fila).">
           {rotulo("Percepciones")}
           <div className="w-[88px]">
             <CampoProtegido
@@ -240,15 +242,20 @@ export function AjustesTiendaNube({ tn, onCambiar, onConfirmar, categorias = nul
             (se suman solas, con lo que cargues arriba).
             Si hay varias —comision + financiacion o CPT— sumalas. <b>Costo TN</b> es el costo por
             transaccion de Tiendanube con esa forma (2% en tu plan si no es Pago Nube, donde esta
-            bonificado): <b>no lleva IVA</b>. "Desde" es la compra minima para que aplique (0 = siempre).
+            bonificado): <b>no lleva IVA</b>. <b>Perc. IIBB</b> va sobre la comision, como el IVA (vacia = la
+            general de arriba; Mercado Pago no la cobra: 0). <b>Retencion</b> es la de Ingresos Brutos que
+            la pasarela le descuenta a <b>todo el cobro</b> (Mercado Pago: 1,5% segun la provincia del
+            comprador). "Desde" es la compra minima para que aplique (0 = siempre).
           </p>
           <div
             className="grid items-end gap-x-2 gap-y-2"
-            style={{ gridTemplateColumns: "minmax(220px,1fr) 88px 80px 80px 104px 28px" }}
+            style={{ gridTemplateColumns: "minmax(220px,1fr) 88px 80px 100px 80px 80px 104px 28px" }}
           >
             {rotulo("Forma de pago")}
             {rotulo("Comision")}
             {rotulo("Costo TN")}
+            {rotulo("Perc. IIBB")}
+            {rotulo("Retencion")}
             {rotulo("Descuento")}
             {rotulo("Desde")}
             <span />
@@ -324,6 +331,25 @@ function FilaForma({ forma, tn, nueva, onCambiar, onQuitar }) {
           etiqueta={`el costo de Tiendanube de ${forma.nombre}`}
         />
       </div>
+      {/* Sin la clave, la general de la tienda (se ve en gris con "gral."). */}
+      <div title="Percepcion de IIBB sobre la comision de esta forma, ademas del IVA. Sin cargar, usa la general de la tienda.">
+        <CampoProtegido
+          valor={+(percepcionDeForma(forma, tn) * 100).toFixed(2)}
+          onCambiar={(v) => onCambiar({ percepcion: Math.max(0, v) / 100 })}
+          mostrar={(v) => (forma.percepcion == null ? `${pct(v)} gral.` : pct(v))}
+          suffix="%"
+          etiqueta={`la percepcion de ${forma.nombre}`}
+        />
+      </div>
+      <div title="Retencion de Ingresos Brutos que la pasarela descuenta sobre todo lo que paga el cliente. Sin IVA.">
+        <CampoProtegido
+          valor={+(retencionDeForma(forma) * 100).toFixed(2)}
+          onCambiar={(v) => onCambiar({ retencion: Math.max(0, v) / 100 })}
+          mostrar={pct}
+          suffix="%"
+          etiqueta={`la retencion de ${forma.nombre}`}
+        />
+      </div>
       <CampoProtegido
         valor={+((forma.descuento || 0) * 100).toFixed(2)}
         onCambiar={(v) => onCambiar({ descuento: v / 100 })}
@@ -350,13 +376,18 @@ function FilaForma({ forma, tn, nueva, onCambiar, onQuitar }) {
       {/* Lo que de verdad se cobra, debajo de la comisión: con IVA y, si hay,
           con el costo de Tiendanube (que no lleva IVA). */}
       <span />
-      <span className="k-num col-span-2 -mt-1.5 text-left text-[10.5px]" style={{ color: "var(--humo-claro)" }}>
+      <span className="k-num col-span-3 -mt-1.5 text-left text-[10.5px]" style={{ color: "var(--humo-claro)" }}>
         = {porcentaje(comisionRealTN(forma, tn))}{" "}
-        {(Number(forma.costoTN) || 0) + (Number(tn.comision) || 0) > 0
-          ? `total (c/IVA${(Number(tn.percepciones) || 0) > 0 ? " y perc." : ""} + TN)`
-          : `c/IVA${(Number(tn.percepciones) || 0) > 0 ? " y perc." : ""}`}
+        {(() => {
+          const perc = percepcionDeForma(forma, tn) > 0 ? " y perc." : "";
+          const extras = [
+            (Number(forma.costoTN) || 0) + (Number(tn.comision) || 0) > 0 && "TN",
+            retencionDeForma(forma) > 0 && "ret.",
+          ].filter(Boolean);
+          return extras.length ? `total (c/IVA${perc} + ${extras.join(" + ")})` : `c/IVA${perc}`;
+        })()}
       </span>
-      <span className="col-span-3" />
+      <span className="col-span-4" />
     </>
   );
 }
@@ -371,7 +402,7 @@ function FilaForma({ forma, tn, nueva, onCambiar, onQuitar }) {
 export function DetalleTiendaNube({ perfume, precio, tn, onCerrar, onFijar, onSoltar, onOferta, cuponesTienda = [], productosTN = [] }) {
   /* Con percepción cargada, comisión + IVA ya no da el total: hay un tercer
      sumando. La columna lo dice en vez de parecer una suma mal hecha. */
-  const hayPercepcion = (Number(tn.percepciones) || 0) > 0;
+  const hayPercepcion = (tn.formas ?? []).some((f) => percepcionDeForma(f, tn) > 0);
   const [copiado, setCopiado] = useState(false);
   /* Oferta REAL: el tachado es este precio y el cliente paga menos. El % se
      tantea acá (estado local, en número: 15 = 15%) y solo "Poner en oferta"
@@ -1038,11 +1069,11 @@ export function DetalleTiendaNube({ perfume, precio, tn, onCerrar, onFijar, onSo
                   <td className={td} style={{ color: "var(--humo)" }}>
                     −{pesos(f.iva + (f.percepcion || 0))}
                     <small className="block text-[10.5px]" style={{ color: "var(--humo-claro)" }}>
-                      {porcentaje(IVA + (Number(tn.percepciones) || 0))}
+                      {porcentaje(IVA + percepcionDeForma(f.forma, tn))}
                     </small>
                     {/* Desglosado porque son dos impuestos distintos sobre el mismo
                         neto, y porque si no la columna no cierra con la de al lado. */}
-                    {hayPercepcion && (
+                    {f.percepcion > 0 && (
                       <small
                         className="block text-[10.5px]"
                         style={{ color: "var(--humo-claro)" }}
@@ -1057,6 +1088,17 @@ export function DetalleTiendaNube({ perfume, precio, tn, onCerrar, onFijar, onSo
                     <small className="block text-[10.5px]" style={{ color: "var(--humo-claro)" }}>
                       {porcentaje(f.tasaReal)}
                     </small>
+                    {/* La retención no es comisión ni impuesto sobre la comisión:
+                        va sobre todo el cobro. Se dice acá porque está sumada al total. */}
+                    {f.retencion > 0 && (
+                      <small
+                        className="block text-[10.5px]"
+                        style={{ color: "var(--humo)" }}
+                        title={`Retención de Ingresos Brutos: ${porcentaje(retencionDeForma(f.forma))} sobre lo que paga el cliente (${pesos(f.paga)}). Está sumada en este total.`}
+                      >
+                        incl. {pesos(f.retencion)} ret. IIBB
+                      </small>
+                    )}
                   </td>
                   <td className={td} style={{ color: "var(--tinta)" }}>
                     {pesos(f.llega)}
