@@ -9,7 +9,7 @@ import { SelectorRedondeo } from "./TiendaNube";
 import { NumberCell } from "./NumberCell";
 import { CampoProtegido } from "./CampoProtegido";
 import { pctSinMiles as pctCorto } from "./numeros";
-import { estaSinStock, stockPorPerfume, totalEnMano } from "./stock";
+import { estaSinStock, stockPorPerfume, totalEnMano, valorDelStock } from "./stock";
 import { ordenar, siguienteOrden } from "./orden";
 import { ColumnaOrdenable } from "./ColumnaOrdenable";
 import { ALTO_TABLA, anchoDeColumnas } from "./tabla";
@@ -419,6 +419,9 @@ export default function Catalogo({
     [perfumes, enCanales]
   );
 
+  // Plata en mercadería: total en mano × costo de hoy (`valorDelStock`).
+  const deposito = useMemo(() => valorDelStock(perfumes, enCanales), [perfumes, enCanales]);
+
   /* Los que se salieron de la banda que se aplicó la última vez — porque les
      cambió el costo, casi siempre por el dólar. Solo se miran los que tienen
      una ganancia fija puesta: uno con precio a mano o con margen clavado es una
@@ -561,6 +564,35 @@ export default function Catalogo({
             {perfumes.length} perfume{perfumes.length === 1 ? "" : "s"}. Acá se carga la foto y se
             corrige el nombre; los pedidos toman los dos de acá.
           </p>
+        </div>
+        {/* Cuánta plata hay en mercadería. Lo que explica el número va escrito
+            debajo, no en un `title`: qué se suma y qué quedó afuera. */}
+        <div
+          className="max-w-[420px] rounded-[3px] border px-4 py-2.5"
+          style={{ background: "var(--zona-stock)", borderColor: "var(--linea)" }}
+        >
+          <div className="k-col" style={{ color: "var(--humo)" }}>
+            En depósito, a costo
+          </div>
+          <div className="k-num text-[20px] font-medium" style={{ color: "var(--tinta)" }}>
+            {deposito.unidades > 0 ? pesos(deposito.valor) : "—"}
+          </div>
+          <div className="text-[11.5px]" style={{ color: "var(--humo)" }}>
+            {deposito.unidades} unidad{deposito.unidades === 1 ? "" : "es"} en mano (sin publicar + ML +
+            TN) × el costo de hoy de cada perfume
+          </div>
+          {deposito.sinCosto.length > 0 && (
+            <div className="text-[11.5px]" style={{ color: "var(--oxido)" }}>
+              No suman {deposito.sinCosto.reduce((s, x) => s + x.unidades, 0)} u. sin costo cargado:{" "}
+              {deposito.sinCosto.map((x) => x.nombre).join(", ")}
+            </div>
+          )}
+          {deposito.aMedias > 0 && (
+            <div className="text-[11.5px]" style={{ color: "var(--humo)" }}>
+              Puede ser más: {deposito.aMedias} perfume{deposito.aMedias === 1 ? "" : "s"} con un canal sin
+              leer o sin llevar la cuenta (?, ∞)
+            </div>
+          )}
         </div>
         <div className="flex items-end gap-2">
           <label className="block">

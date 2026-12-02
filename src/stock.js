@@ -216,3 +216,44 @@ export function stockPorPerfume(perfumes, publicaciones, productosTN) {
   }
   return salida;
 }
+
+/* Cuánta plata hay en mercadería: unidades en mano × costo de hoy, sumado.
+
+   Las unidades son las del total en mano (sin publicar + ML + Tiendanube): las
+   publicadas siguen siendo frascos tuyos hasta que se venden. El costo es el
+   del catálogo, o sea el de reposición, no lo que se pagó por cada frasco: el
+   número dice cuánto costaría volver a llenar el depósito.
+
+   No inventa nada, y lo que no sabe lo devuelve aparte para que se diga:
+   · `sinCosto`: perfumes con unidades y sin costo cargado. Sus unidades se
+     cuentan en `unidades`, pero no suman plata.
+   · `aMedias`: perfumes con un canal sin leer (`null`) o que no lleva la
+     cuenta (`"inf"`). Se suma lo que sí se sabe de ellos; quien lo muestre
+     tiene que decir que el total puede ser más.
+   · Un perfume con total en cero o negativo (la base puede quedar negativa) no
+     suma ni resta.
+
+   -> { valor, unidades, perfumes, sinCosto: [{id, nombre, unidades}], aMedias } */
+export function valorDelStock(perfumes, enCanales) {
+  let valor = 0;
+  let unidades = 0;
+  let contados = 0;
+  let aMedias = 0;
+  const sinCosto = [];
+  for (const p of perfumes ?? []) {
+    const c = enCanales?.get?.(p.id) ?? { ml: null, tn: null };
+    if ([c.ml, c.tn].some((x) => x == null || x === "inf")) aMedias++;
+    const parte = (x) => (x == null || x === "inf" ? 0 : num(x));
+    const u = Math.trunc(parte(p.stock) + parte(c.ml) + parte(c.tn));
+    if (u <= 0) continue;
+    unidades += u;
+    const costo = num(p.costo);
+    if (costo <= 0) {
+      sinCosto.push({ id: p.id, nombre: p.nombre, unidades: u });
+      continue;
+    }
+    valor += u * costo;
+    contados++;
+  }
+  return { valor: Math.round(valor), unidades, perfumes: contados, sinCosto, aMedias };
+}

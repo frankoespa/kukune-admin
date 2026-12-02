@@ -263,6 +263,11 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   registraste—; se avisa, no se traba.
 - **Hueco conocido y a propósito**: una venta en mano no descuenta nada hasta que
   existan las ventas directas. Mientras tanto se corrige editando la celda.
+- **"En depósito, a costo"** (pedido de Franco): caja arriba del catálogo con
+  Σ total en mano × `costo` de hoy (`valorDelStock` en `src/stock.js`, probada
+  desde Node). Es costo de **reposición**, no lo que se pagó. Lo que no sabe lo
+  dice escrito: unidades sin costo cargado (no suman plata, se nombran) y
+  perfumes con un canal en `?` o `∞` ("puede ser más"). Total ≤ 0 no resta.
 - Botón-filtro **"N sin stock"** en el catálogo, con la regla de los otros tres:
   no desaparece con el filtro puesto (ahí dice "Ver todos"). En humo, no en
   óxido: no tener stock cargado no es un error, y al principio son todos.
