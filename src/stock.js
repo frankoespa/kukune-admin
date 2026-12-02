@@ -183,7 +183,10 @@ export function totalEnMano(base, enML, enTN) {
        otra por su cuenta: comparten el stock, así que escribirle a la que no se
        leyó daría un delta calculado contra un número ajeno.
 
-   -> Map(perfumeId -> { ml, tn, mlPubId }) */
+     · `mlEstado`: estado y motivo de esa publicación, para avisar si está
+       pausada (ML pausa sola la que se queda sin stock).
+
+   -> Map(perfumeId -> { ml, tn, mlPubId, mlEstado }) */
 export function stockPorPerfume(perfumes, publicaciones, productosTN) {
   const pubPorId = publicaciones ? new Map(publicaciones.map((x) => [String(x.id), x])) : null;
   let varPorId = null;
@@ -196,12 +199,14 @@ export function stockPorPerfume(perfumes, publicaciones, productosTN) {
     const idsML = Object.values(vinculosML(perfume));
     let ml = idsML.length ? null : 0; // sin vínculo no es incógnita: es cero
     let mlPubId = null;
+    let mlEstado = null; // { estado, motivo, stock } de esa misma publicación
     if (pubPorId) {
       for (const id of idsML) {
         const pub = pubPorId.get(String(id));
         if (pub && pub.stock != null) {
           ml = Number(pub.stock);
           mlPubId = pub.id;
+          mlEstado = { estado: pub.estado ?? null, motivo: pub.motivo ?? [], stock: pub.stock };
           break; // comparten stock: con una alcanza
         }
       }
@@ -212,7 +217,7 @@ export function stockPorPerfume(perfumes, publicaciones, productosTN) {
       const variante = varPorId.get(String(v.variantId));
       if (variante) tn = variante.stock == null ? "inf" : Number(variante.stock);
     }
-    salida.set(perfume.id, { ml, tn, mlPubId });
+    salida.set(perfume.id, { ml, tn, mlPubId, mlEstado });
   }
   return salida;
 }

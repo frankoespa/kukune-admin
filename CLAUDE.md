@@ -1665,6 +1665,17 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   óxido: no es un error. Antes había que recargar la página para verla al día.
 - La celda "En ML" muestra el precio publicado: verde si coincide con el del
   catálogo, óxido si no (compara, no es ganancia).
+- **Una publicación que no se vende lo dice escrito** (pedido de Franco,
+  01/12/2026): debajo del precio en la pestaña ML y debajo de las unidades
+  "En ML" del catálogo. `pausaDePublicacion()` en `clienteML.js` lee `estado`
+  y `motivo` (= `sub_status`, que `ATRIBUTOS` ahora pide). ML **pausa sola** la
+  que se queda sin stock y la **reactiva sola** al cargarle unidades, pero no en
+  el momento: con stock y todavía `paused`/`out_of_stock` dice "reactivando…"
+  en gris; cualquier otra pausa, finalizada o en revisión, en óxido. Una
+  palabra porque la celda es angosta; el motivo va en el `title`. Tras cambiar
+  el stock de una no activa, la pestaña relee a los 10 s. Verificado con las
+  lecturas reales (6 pausadas `out_of_stock`, ninguna vinculada) y simulando en
+  el navegador la pausa del Aqua.
 - **"Actualizar precios en ML"** relee las publicaciones, arma
   `cambiosParaML(perfumesResueltos, publicaciones, planes)` (pura, en
   `clienteML.js`) y muestra **todos** los cambios con tilde por renglón. Nada se

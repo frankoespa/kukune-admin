@@ -191,6 +191,45 @@ export const detallePublicacion = (x) =>
     .filter(Boolean)
     .join(" · ");
 
+/* Si la publicación NO se está vendiendo, qué decir. `null` si está activa o
+   si no se sabe el estado (no se inventa una pausa).
+
+   Caso que lo motivó (Odyssey Aqua, 01/12/2026): se quedó sin stock, ML la
+   pausó sola (`paused` + `sub_status: ["out_of_stock"]`), se le cargó una unidad
+   y ML la reactivó, pero no en el momento. La app no mostraba el estado en
+   ningún lado, así que no había forma de saber si seguía pausada.
+
+   · Pausada por falta de stock y ya con stock → `esperando`: ML la reactiva
+     sola, no hay que hacer nada. Gris, no óxido.
+   · Cualquier otra pausa, finalizada o en revisión → óxido: no se vende.
+   -> { texto, titulo, esperando } | null */
+const MOTIVOS = {
+  out_of_stock: "sin stock",
+  deleted: "borrada",
+  freezed: "congelada por ML",
+  suspended: "suspendida por ML",
+  picture_download_pending: "subiendo fotos",
+  waiting_for_patch: "ML espera una corrección",
+  forbidden: "prohibida por ML",
+};
+export function pausaDePublicacion(pub) {
+  const estado = String(pub?.estado ?? "").toLowerCase();
+  if (!estado || estado === "active") return null;
+  const motivos = Array.isArray(pub.motivo) ? pub.motivo : [];
+  const sinStock = motivos.includes("out_of_stock");
+  const esperando = estado === "paused" && sinStock && Number(pub.stock) > 0;
+  const motivo = motivos.map((m) => MOTIVOS[m] ?? m.replace(/_/g, " ")).join(", ");
+  /* Una palabra: la celda de ML es angosta y con dos se cortaba. El motivo
+     va en el `titulo`; "sin stock" igual se ve en el número de unidades. */
+  const texto = esperando ? "reactivando…" : ESTADOS[estado] ?? estado;
+  const titulo = esperando
+    ? `Mercado Libre la pausó por falta de stock. Ya tiene ${pub.stock} y ML la reactiva sola, aunque no siempre en el momento: puede tardar unos minutos. Tocá Releer o volvé a entrar para ver si ya está activa.`
+    : estado === "paused" && sinStock
+      ? "Mercado Libre la pausó porque se quedó sin stock. Cargale unidades y la reactiva sola (puede tardar unos minutos)."
+      : `No se está vendiendo: en Mercado Libre figura ${ESTADOS[estado] ?? estado}${motivo ? ` (${motivo})` : ""}. Revisala en Mercado Libre.`;
+  return { texto, titulo, esperando };
+}
+
 /* Cómo se llama cada tipo de promo en pantalla. Lo que importa no es el nombre
    técnico sino quién paga el descuento: las co-fondeadas las pone ML en parte. */
 const NOMBRES_DE_PROMO = {

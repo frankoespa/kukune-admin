@@ -58,7 +58,7 @@ const ESTADOS_EN_CURSO = ["started", "pending", "sync_requested", "restore_reque
 const TOPE_PAGINAS_PROMO = 40; // 2000 ítems por campaña
 const TIPO_PROMO_VALIDO = /^[A-Z_]{3,40}$/;
 const ATRIBUTOS =
-  "id,title,price,original_price,available_quantity,status,permalink,thumbnail,listing_type_id,variations,catalog_listing,catalog_product_id,tags";
+  "id,title,price,original_price,available_quantity,status,sub_status,permalink,thumbnail,listing_type_id,variations,catalog_listing,catalog_product_id,tags";
 
 /* Lo que se pega puede ser la dirección entera (…?code=TG-…&state=…) o solo el
    código. Pura y exportada para probarla desde Node. */
@@ -887,6 +887,8 @@ const resumir = (x) => ({
   precioLista: x.original_price ?? x.price,
   stock: x.available_quantity,
   estado: x.status,
+  // Por qué está pausada (out_of_stock…): ver `pausaDePublicacion` en clienteML.js.
+  motivo: x.sub_status ?? [],
   link: x.permalink,
   miniatura: x.thumbnail,
   tipo: x.listing_type_id,

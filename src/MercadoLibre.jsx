@@ -364,6 +364,12 @@ export default function MercadoLibre({
           const r = await actualizarPublicacionML(pub.id, { available_quantity: stock });
           setPublicaciones((ps) => ps.map((x) => (x.id === pub.id ? r.publicacion : x)));
           onStockBase?.(perfume.id, pub.stock, stock);
+          /* Una pausada por falta de stock la reactiva ML solo, pero unos
+             segundos después: sin releer quedaba "pausada" hasta recargar. */
+          if (pub.estado !== "active") {
+            clearTimeout(segundaLectura.current);
+            segundaLectura.current = setTimeout(traerPublicaciones, RELEER_TRAS_ACTUALIZAR);
+          }
         } catch (e) {
           setErrorML(`No se pudo cambiar el stock de ${pub.id} (${e.message}).`);
         }

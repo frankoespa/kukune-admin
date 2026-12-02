@@ -14,7 +14,7 @@ import { ordenar, siguienteOrden } from "./orden";
 import { ColumnaOrdenable } from "./ColumnaOrdenable";
 import { ALTO_TABLA, anchoDeColumnas } from "./tabla";
 import { pasesDeMedida } from "./cuentasDecant";
-import { actualizarPublicacionML, estadoML, leerPublicacionesML } from "./clienteML";
+import { actualizarPublicacionML, estadoML, leerPublicacionesML, pausaDePublicacion } from "./clienteML";
 import { actualizarVarianteTN, estadoTN, leerProductosTN, vinculoTN } from "./clienteTN";
 
 /* Una sola fuente para las columnas del encabezado y de las filas. Si se
@@ -396,7 +396,13 @@ export default function Catalogo({
       if (canal === "ml") {
         if (!mlPubId) return "Sin publicación vinculada";
         const r = await actualizarPublicacionML(mlPubId, { available_quantity: destino });
-        anotarCanal(perfume.id, { ml: Number(r?.publicacion?.stock ?? destino) });
+        const pub = r?.publicacion;
+        anotarCanal(perfume.id, {
+          ml: Number(pub?.stock ?? destino),
+          // Lo que dice ML justo después: una pausada sin stock puede seguir
+          // pausada unos minutos aunque ya tenga unidades.
+          ...(pub ? { mlEstado: { estado: pub.estado ?? null, motivo: pub.motivo ?? [], stock: pub.stock } } : {}),
+        });
       } else {
         const v = vinculoTN(perfume);
         if (!v) return "Sin variante vinculada";
@@ -1144,7 +1150,7 @@ export const pesos = (n) =>
 
    Se puede mover solo si el canal está vinculado y se sabe cuánto hay: con `?`
    no hay contra qué calcular el delta y con `∞` no hay cuenta que llevar. */
-function CeldaDeCanal({ valor, fondo, nombre, vinculado, pendiente, estado, onMover, onMandar, onCancelar }) {
+function CeldaDeCanal({ valor, fondo, nombre, vinculado, pendiente, estado, pausa, onMover, onMandar, onCancelar }) {
   const editable = vinculado && typeof valor === "number";
   const mostrado = pendiente ?? valor;
   const hayCambio = pendiente != null && pendiente !== valor;
@@ -1208,6 +1214,17 @@ function CeldaDeCanal({ valor, fondo, nombre, vinculado, pendiente, estado, onMo
           </button>
         </div>
       )}
+      {/* La publicación no se está vendiendo. Escrito y no en un `title`: con
+          unidades cargadas, nada decía que ML la tenía pausada. */}
+      {pausa && (
+        <div
+          className="mt-0.5 truncate text-right text-[10px] leading-tight"
+          style={{ color: pausa.esperando ? "var(--humo)" : "var(--oxido)" }}
+          title={pausa.titulo}
+        >
+          {pausa.texto}
+        </div>
+      )}
       {estado && estado !== "mandando" && estado !== "ok" && (
         <div className="mt-0.5 text-right text-[10.5px] leading-tight" style={{ color: "var(--oxido)" }}>
           {estado}
@@ -1230,8 +1247,9 @@ function CeldaDeCanal({ valor, fondo, nombre, vinculado, pendiente, estado, onMo
 function CeldasDeStock({ perfume, enCanales, onCambiar, onMoverCanal }) {
   const base = Number(perfume.stock) || 0;
   const cargado = perfume.stock != null && perfume.stock !== "";
-  const { ml, tn } = enCanales ?? { ml: null, tn: null };
+  const { ml, tn, mlEstado } = enCanales ?? { ml: null, tn: null };
   const { total, parcial, infinito } = totalEnMano(base, ml, tn);
+  const pausaML = mlEstado ? pausaDePublicacion(mlEstado) : null;
   /* Lo tecleado y todavía sin mandar, por canal, y cómo salió el último envío.
      Es estado de pantalla: se pierde al recargar y no toca ningún archivo. */
   const [pendiente, setPendiente] = useState({});
@@ -1280,6 +1298,7 @@ function CeldasDeStock({ perfume, enCanales, onCambiar, onMoverCanal }) {
       </div>
       <CeldaDeCanal
         {...comun("ml", ml)}
+        pausa={pausaML}
         fondo="var(--zona-ml)"
         vinculado={Object.keys(perfume.publicacionesML ?? {}).length > 0}
       />

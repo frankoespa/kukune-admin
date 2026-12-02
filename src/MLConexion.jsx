@@ -11,6 +11,7 @@ import {
   detallePublicacion,
   nombreDePlan,
   nombreDeTipoPromo,
+  pausaDePublicacion,
   precioListaDe,
 } from "./clienteML";
 
@@ -150,6 +151,7 @@ function BotonPublicacion({
   const boton = useRef(null);
   const pub = itemId ? pubPorId.get(itemId) : null;
   const deCatalogo = tipo === "catalogo";
+  const pausa = pub ? pausaDePublicacion(pub) : null;
 
   let contenido;
   let color = "var(--humo-claro)";
@@ -220,6 +222,17 @@ function BotonPublicacion({
         {deCatalogo && itemId && <span style={{ color: "var(--humo)" }}>cat. </span>}
         {contenido}
       </button>
+      {/* Si no se está vendiendo, escrito debajo y no en el `title`: con el
+          precio bien y en verde, nada decía que la publicación estaba pausada. */}
+      {pausa && (
+        <span
+          className="block truncate px-1 text-right text-[10px] leading-tight"
+          style={{ color: pausa.esperando ? "var(--humo)" : "var(--oxido)" }}
+          title={pausa.titulo}
+        >
+          {pausa.texto}
+        </span>
+      )}
       {/* La promo que ML tiene puesta ahora. En humo: no es un error ni una
           ganancia, es a cuánto se está vendiendo hoy. El número de arriba sigue
           siendo el precio de lista, que es contra el que se compara el catálogo. */}
