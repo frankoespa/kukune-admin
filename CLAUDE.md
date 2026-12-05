@@ -337,6 +337,61 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   nunca llega al monto, así que paga el envío el cliente y la comisión sobre ese
   envío sale de lo tuyo (con 6 cuotas, $2.963 sobre un decant de $26.800). La
   cuenta es la de siempre; se ve en el detalle.
+- **Un decant se crea como PRODUCTO PROPIO en Tiendanube** (decisión de
+  Franco, 01/12/2026): como variante del frasco no se le pueden hacer cupones,
+  promociones por cantidad ni una categoría aparte, porque en Tiendanube todo
+  eso va **por producto** —un cupón del frasco le aplicaría al decant y la
+  sección Ofertas mostraría el producto entero—. Es la salida principal de la
+  celda "En Tiendanube" del decant (botón "Crear como producto propio"); la
+  variante quedó como segunda opción, solo si el frasco está vinculado.
+  - Mismo diálogo y mismo `POST /api/tn/productos` que las cajas:
+    `CuerpoCrearProductoTN` (`src/CuerpoCrearProductoTN.jsx`, compartido) y
+    `crearDecantComoProducto` en `PestanaTiendaNube.jsx`. Nombre propuesto
+    "Decant <perfume> 10 ml", nace **oculto**, y si la tienda tiene una
+    categoría con "decant" en el nombre viene elegida. No hace falta tener el
+    frasco vinculado.
+  - El buscador del decant mira **la tienda entera** (arranca con el nombre del
+    frasco), no solo el producto del frasco: así se vincula un producto de
+    decant creado a mano en el panel.
+  - Probado en la copia con Tiendanube falsa: el `POST` llevó
+    `{"name":{"es":"Decant Lattafa Fahad 10 ml"},"variants":[{"price":"18700.00",
+    "stock":4}],"published":false,…,"categories":[88]}` y la entrada del decant
+    quedó con `publicacionTN` del producto nuevo. **El primero real lo crea Franco.**
+- **El diálogo de crear producto (cajas y decants) manda TODO lo que la API
+  deja al crear** (pedido de Franco: "en la web hay más cosas para completar";
+  doc "Product" y "Product Variant" 2025-03), en cuatro secciones con scroll
+  propio (el `Dialogo` no scrollea):
+  - **Producto**: nombre, stock, categoría, descripción, visible.
+  - **Envío**: peso (kg) y ancho/alto/profundidad (cm), de la **variante**, más
+    `free_shipping` del producto. Si falta alguna medida lo avisa en óxido: con
+    eso se cotiza el envío. El envío gratis por producto **no entra en la
+    ganancia de la app**, y el diálogo lo dice.
+  - **Identificación**: marca (`brand`), género (`gender`: female | male |
+    unisex, sale de `fichaML.GENDER` con `generoTNDeFicha`), SKU, código de
+    barras y **costo** (`cost`, precargado con el de la app; solo lo ve Franco
+    en los reportes de Tiendanube).
+  - **Google**: `seo_title` (≤ 70) y `seo_description` (≤ 320) **por idioma**,
+    `tags` (texto separado por coma) y `video_url` (https).
+  - **Las fotos no**: la API las pide como link público y la app corre en la
+    compu de Franco. Van en el panel.
+  - Valida `pedidoDeProducto()` en `vite-plugin-tn.js` (medidas > 0 aceptando
+    coma decimal, largos del SEO, video https, costo > 0, género de la lista);
+    lo vacío no se manda. `requires_shipping` no se manda (default físico).
+    **No se puede probar desde Node**: importar `vite-plugin-tn.js` lo traba el
+    guardián de privacidad (tiene el correo del User-Agent); se prueba en la
+    copia con la Tiendanube falsa.
+  - **Peso y medidas se recuerdan**: en el tipo de decant (`tipo.envioTN =
+    {peso, ancho, alto, profundidad}`, se escribe al crear, con
+    `onAjustes(fn)`) y en la caja (`caja.envioTN`; una caja nueva propone las
+    de la última creada). Así se cargan una vez por tamaño.
+  - Precargas: decant → marca de `fichaML.BRAND` o la primera palabra del
+    nombre, etiquetas "decant, <marca>"; caja → marca "KUKUNE", etiquetas "caja
+    de descubrimiento, decants". El SEO arranca con el nombre y la descripción.
+  - Probado en la copia: el `POST` llevó `"variants":[{"price":"12600.00",
+    "weight":"0.08","width":"6","height":"12","depth":"4","sku":"DEC-FAHAD-5",
+    "cost":"5370.00"}]`, `"brand":"Lattafa"`, `seo_title`/`seo_description`
+    por idioma y `"tags":"decant,Lattafa"`; el siguiente decant de 5 ml abrió
+    con las medidas puestas, y un video `http://` dio el error sin mandar nada.
 - **Publicar como variante** (`POST /api/tn/productos/<p>/variantes`,
   `pedidoDeVariante()` pura en `vite-plugin-tn.js`, doc "Product Variant"
   2025-03): desde la celda "En Tiendanube" del decant, que filtra el buscador al

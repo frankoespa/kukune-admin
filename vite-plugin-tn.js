@@ -140,8 +140,46 @@ export function descripcionHTML(texto) {
     .join("");
 }
 
-export function pedidoDeProducto({ nombre, descripcion = "", precio, stock = null, categoria = null, publicado = false }) {
-  const n = String(nombre ?? "").trim();
+/* Además de lo básico, todo lo que la doc deja mandar al crear (Product y
+   Product Variant 2025-03). Lo vacío no se manda.
+   · De la variante: `weight` (kg), `width`/`height`/`depth` (cm), todos como
+     texto; `sku`, `barcode`, `cost` (> 0 si va) y `gender` (female | male |
+     unisex).
+   · Del producto: `brand`, `seo_title` (≤ 70) y `seo_description` (≤ 320) por
+     idioma, `tags` (separadas por coma), `video_url` (https) y `free_shipping`.
+   `requires_shipping` no se manda: un perfume siempre es físico y es el default. */
+export const GENEROS_TN = ["female", "male", "unisex"];
+const texto = (v) => String(v ?? "").trim();
+const medida = (v, nombre) => {
+  if (v == null || v === "") return null;
+  const n = Number(String(v).replace(",", "."));
+  if (!(n > 0)) throw new Error(`${nombre} inválido`);
+  return String(+n.toFixed(3));
+};
+
+export function pedidoDeProducto({
+  nombre,
+  descripcion = "",
+  precio,
+  stock = null,
+  categoria = null,
+  publicado = false,
+  peso = null,
+  ancho = null,
+  alto = null,
+  profundidad = null,
+  sku = "",
+  codigoBarras = "",
+  costo = null,
+  genero = "",
+  marca = "",
+  seoTitulo = "",
+  seoDescripcion = "",
+  etiquetas = "",
+  video = "",
+  envioGratis = false,
+}) {
+  const n = texto(nombre);
   if (!n) throw new Error("Falta el nombre del producto");
   if (!(Number(precio) > 0)) throw new Error("Precio inválido");
   const variante = { price: Number(precio).toFixed(2) };
@@ -150,6 +188,27 @@ export function pedidoDeProducto({ nombre, descripcion = "", precio, stock = nul
     if (!Number.isInteger(k) || k < 0) throw new Error("Stock inválido");
     variante.stock = k;
   }
+  for (const [clave, valor, nombreCampo] of [
+    ["weight", peso, "Peso"],
+    ["width", ancho, "Ancho"],
+    ["height", alto, "Alto"],
+    ["depth", profundidad, "Profundidad"],
+  ]) {
+    const m = medida(valor, nombreCampo);
+    if (m != null) variante[clave] = m;
+  }
+  if (texto(sku)) variante.sku = texto(sku);
+  if (texto(codigoBarras)) variante.barcode = texto(codigoBarras);
+  if (costo != null && costo !== "") {
+    const c = Number(costo);
+    if (!(c > 0)) throw new Error("El costo tiene que ser mayor a cero");
+    variante.cost = c.toFixed(2);
+  }
+  if (texto(genero)) {
+    if (!GENEROS_TN.includes(texto(genero))) throw new Error("Género inválido");
+    variante.gender = texto(genero);
+  }
+
   const cuerpo = { name: { es: n }, variants: [variante], published: !!publicado };
   const html = descripcionHTML(descripcion);
   if (html) cuerpo.description = { es: html };
@@ -158,6 +217,25 @@ export function pedidoDeProducto({ nombre, descripcion = "", precio, stock = nul
     if (!(c > 0)) throw new Error("Categoría inválida");
     cuerpo.categories = [c];
   }
+  if (texto(marca)) cuerpo.brand = texto(marca);
+  if (texto(seoTitulo)) {
+    if (texto(seoTitulo).length > 70) throw new Error("El título para Google pasa de 70 caracteres");
+    cuerpo.seo_title = { es: texto(seoTitulo) };
+  }
+  if (texto(seoDescripcion)) {
+    if (texto(seoDescripcion).length > 320) throw new Error("La descripción para Google pasa de 320 caracteres");
+    cuerpo.seo_description = { es: texto(seoDescripcion) };
+  }
+  const tags = texto(etiquetas)
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tags.length) cuerpo.tags = tags.join(",");
+  if (texto(video)) {
+    if (!/^https:\/\//i.test(texto(video))) throw new Error("El video tiene que ser un link que empiece con https://");
+    cuerpo.video_url = texto(video);
+  }
+  if (envioGratis) cuerpo.free_shipping = true;
   return cuerpo;
 }
 

@@ -7,6 +7,7 @@ import { CampoProtegido } from "./CampoProtegido";
 import { buscarPerfumes, ConVistaPrevia, pesos } from "./Catalogo";
 import { ajustesTNDeDecants, nombreDeTipo, tiposDeDecant } from "./cuentasDecant";
 import { cajasDe, costoDeCaja, descripcionDeCaja, idCaja, motivoFalta, nuevaCaja, vendibleDeCaja } from "./cuentasCaja";
+import { CuerpoCrearProductoTN, datosDeCrear, envioDe, inicialProducto } from "./CuerpoCrearProductoTN";
 import { crearProductoTN, estadoTN, leerCategoriasTN, leerProductosTN, vinculoTN } from "./clienteTN";
 
 /* ============================================================
@@ -74,40 +75,43 @@ export default function PestanaCajas({ perfumes, ajustes, onCajas, onCambiar, on
     });
 
   /* Crear el producto en la tienda real. El cuerpo del diálogo es un
-     componente (`CuerpoCrear`) que avisa lo elegido por un ref, molde de
+     componente (`CuerpoCrearProductoTN`, compartido con los decants) que avisa lo elegido por un ref, molde de
      `atarAlPasar` en App. */
   const [aviso, setAviso] = useState({});
   const elegido = useRef(null);
   const crearEnTN = (caja, vendible) => {
     const tipo = tiposPorId.get(caja.tipo);
     const precio = Number(vendible.precioTN) || 0;
-    elegido.current = {
+    // Peso y medidas: los de esta caja si ya se creó otra vez, o los de la última caja creada.
+    const otra = [...cajas].reverse().find((c) => c.envioTN);
+    elegido.current = inicialProducto({
       nombre: caja.nombre,
       descripcion: descripcionDeCaja(caja, perfumePorId, tipo),
-      stock: "",
-      categoria: "",
-      publicado: false,
-    };
+      costo: vendible.costo,
+      marca: "KUKUNE",
+      envio: caja.envioTN ?? otra?.envioTN ?? {},
+      etiquetas: "caja de descubrimiento, decants",
+    });
     onConfirmar({
       titulo: "Crear la caja en Tiendanube",
       ancho: "max-w-lg",
       texto: (
-        <CuerpoCrear inicial={elegido.current} precio={precio} categorias={categorias ?? []} onCambio={(v) => (elegido.current = v)} />
+        <CuerpoCrearProductoTN
+          inicial={elegido.current}
+          precio={precio}
+          categorias={categorias ?? []}
+          onCambio={(v) => (elegido.current = v)}
+          recordarMedidas="Se recuerdan en esta caja y se proponen para la próxima."
+        />
       ),
       etiquetaOk: "Crear producto",
       onAceptar: async () => {
         const e = elegido.current;
         setAviso((a) => ({ ...a, [caja.id]: { texto: "Creando…" } }));
         try {
-          const { producto } = await crearProductoTN({
-            nombre: e.nombre,
-            descripcion: e.descripcion,
-            precio,
-            stock: e.stock === "" ? null : Number(e.stock),
-            categoria: e.categoria || null,
-            publicado: e.publicado,
-          });
+          const { producto } = await crearProductoTN(datosDeCrear(e, precio));
           onCambiar(idCaja(caja.id), { publicacionTN: { productId: producto.id, variantId: producto.variantes[0].id } });
+          cambiarCaja(caja.id, { envioTN: envioDe(e) });
           setProductos((l) => [...(l ?? []), producto]);
           setAviso((a) => ({
             ...a,
@@ -681,65 +685,6 @@ function PrecioTN({ v, caja, ajustesTN, onCambiar, onCambiarCaja, onFijarObjetiv
           {aviso.texto}
         </p>
       )}
-    </div>
-  );
-}
-
-/* El cuerpo del diálogo de crear: nombre, stock, categoría, si se publica
-   visible, y la descripción precargada con la lista de perfumes. Avisa cada
-   cambio por `onCambio` (App lee lo último al aceptar). */
-function CuerpoCrear({ inicial, precio, categorias, onCambio }) {
-  const [v, setV] = useState(inicial);
-  const cambiar = (campos) => {
-    const nuevo = { ...v, ...campos };
-    setV(nuevo);
-    onCambio(nuevo);
-  };
-  const campo = "w-full rounded-[3px] border px-2 py-1.5 text-[12.5px]";
-  return (
-    <div className="grid gap-2.5">
-      <p>
-        Se crea un producto nuevo en la <strong>tienda real</strong>, a <span className="k-num">{pesos(precio)}</span>. Las fotos se
-        agregan después en el panel de Tiendanube.
-      </p>
-      <label className="grid gap-1">
-        <span className="k-col">Nombre del producto</span>
-        <input value={v.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} className={campo} style={selectorEstilo} />
-      </label>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="grid gap-1">
-          <span className="k-col">Stock</span>
-          <input
-            value={v.stock}
-            onChange={(e) => cambiar({ stock: e.target.value.replace(/\D/g, "") })}
-            placeholder="sin límite"
-            inputMode="numeric"
-            className={`${campo} k-num`}
-            style={selectorEstilo}
-          />
-          <span className="text-[11px]">Vacío = sin llevar la cuenta.</span>
-        </label>
-        <label className="grid gap-1">
-          <span className="k-col">Categoría</span>
-          <select value={v.categoria} onChange={(e) => cambiar({ categoria: e.target.value })} className={campo} style={selectorEstilo}>
-            <option value="">sin categoría</option>
-            {categorias.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="grid gap-1">
-        <span className="k-col">Descripción</span>
-        <textarea value={v.descripcion} onChange={(e) => cambiar({ descripcion: e.target.value })} rows={7} className={campo} style={selectorEstilo} />
-        <span className="text-[11px]">Los renglones que empiezan con "-" van como lista.</span>
-      </label>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={v.publicado} onChange={(e) => cambiar({ publicado: e.target.checked })} />
-        Publicarlo visible ya (si no, nace oculto hasta que le agregues fotos)
-      </label>
     </div>
   );
 }

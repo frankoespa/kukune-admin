@@ -55,10 +55,22 @@ export const actualizarVarianteTN = (productId, variantId, cambios) =>
 export const crearVarianteTN = (productId, { valor, precio, stock = null }) =>
   pedir(`/productos/${productId}/variantes`, { method: "POST", body: JSON.stringify({ valor, precio, stock }) });
 
-/* ESCRIBE EN TIENDANUBE: crea un producto nuevo de una sola variante (la caja
-   de descubrimiento). -> { producto } con su variante. Solo tras confirmar. */
-export const crearProductoTN = ({ nombre, descripcion, precio, stock = null, categoria = null, publicado = false }) =>
-  pedir("/productos", { method: "POST", body: JSON.stringify({ nombre, descripcion, precio, stock, categoria, publicado }) });
+/* ESCRIBE EN TIENDANUBE: crea un producto nuevo de una sola variante (caja de
+   descubrimiento o decant). Además de nombre, descripción, precio, stock,
+   categoría y `publicado` acepta peso, ancho, alto, profundidad, sku,
+   codigoBarras, costo, genero, marca, seoTitulo, seoDescripcion, etiquetas,
+   video y envioGratis (los valida `pedidoDeProducto` en el server).
+   -> { producto } con su variante. Solo tras confirmar. */
+export const crearProductoTN = (datos) => pedir("/productos", { method: "POST", body: JSON.stringify(datos) });
+
+/* El género de Tiendanube a partir del de la ficha de ML del perfume. */
+export const generoTNDeFicha = (g) => {
+  const s = String(g ?? "").toLowerCase();
+  if (/sin g[eé]nero|unisex/.test(s)) return "unisex";
+  if (/femen|mujer/.test(s)) return "female";
+  if (/mascul|hombre/.test(s)) return "male";
+  return "";
+};
 
 /* Las categorías de la tienda, solo lectura: [{ id, nombre }]. */
 export const leerCategoriasTN = async () => (await pedir("/categorias")).categorias;

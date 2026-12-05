@@ -8,10 +8,11 @@ import { buscarPerfumes, ConVistaPrevia, margenReal, pesos } from "./Catalogo";
 import { ordenar, siguienteOrden } from "./orden";
 import { ColumnaOrdenable } from "./ColumnaOrdenable";
 import { ALTO_TABLA, anchoDeColumnas } from "./tabla";
-import { actualizarVarianteTN, cambiosParaTN, crearVarianteTN, enviarCodigoTN, estadoTN, leerCategoriasTN, leerCuponesTN, leerProductosTN, pedirAutorizacionTN, vinculoTN } from "./clienteTN";
+import { actualizarVarianteTN, cambiosParaTN, crearProductoTN, crearVarianteTN, enviarCodigoTN, estadoTN, generoTNDeFicha, leerCategoriasTN, leerCuponesTN, leerProductosTN, pedirAutorizacionTN, vinculoTN } from "./clienteTN";
 import { ajustesTNDeDecants, decantsComoVendibles, nombreDeTipo, tiposDeDecant } from "./cuentasDecant";
 import { cajasComoVendibles } from "./cuentasCaja";
 import { BandaConexionTN, CeldaTN, PanelActualizarTN } from "./ConexionTN";
+import { CuerpoCrearProductoTN, datosDeCrear, envioDe, inicialProducto } from "./CuerpoCrearProductoTN";
 import CuponesTN from "./CuponesTN";
 import AplicarATodos from "./AplicarATodos";
 import EnvioGratisTN from "./EnvioGratisTN";
@@ -258,6 +259,78 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
     });
   };
 
+  /* Crear el decant como PRODUCTO PROPIO en Tiendanube (pedido de Franco: como
+     variante no se le pueden hacer cupones ni promociones aparte del frasco,
+     porque en Tiendanube eso va por producto). Mismo diálogo que las cajas.
+     No hace falta tener el frasco vinculado. Escribe en la tienda real. */
+  const elegidoDecant = useRef(null);
+  const crearDecantComoProducto = (decant) => {
+    const precio = Number(decant.precioTN) || 0;
+    if (!(precio > 0)) {
+      setErrorTN(`"${decant.nombre}" no tiene precio de Tiendanube todavía.`);
+      return;
+    }
+    const tamano = nombreDeTipo(decant.tipo);
+    const perfume = decant.decantDe?.nombre ?? decant.nombre;
+    // Si la tienda tiene una categoría de decants, se propone esa.
+    const deDecants = (categorias ?? []).find((c) => /decant/i.test(c.nombre));
+    // La marca de la ficha de ML si la tiene; si no, la primera palabra del nombre (se ve y se corrige).
+    const ficha = decant.decantDe?.fichaML ?? {};
+    const marca = ficha.BRAND || String(perfume).split(/\s+/)[0] || "";
+    elegidoDecant.current = inicialProducto({
+      nombre: `Decant ${perfume} ${tamano}`,
+      descripcion: `Decant de ${tamano} de ${perfume}, en su frasquito con caja.`,
+      categoria: deDecants ? String(deDecants.id) : "",
+      costo: decant.costo,
+      marca,
+      genero: generoTNDeFicha(ficha.GENDER),
+      // Peso y medidas: los del último decant de este tamaño que se creó.
+      envio: decant.tipo?.envioTN ?? {},
+      etiquetas: ["decant", marca].filter(Boolean).join(", "),
+    });
+    const frasco = vinculoTN(decant.decantDe);
+    onConfirmar({
+      titulo: "Crear el decant en Tiendanube",
+      ancho: "max-w-lg",
+      texto: (
+        <CuerpoCrearProductoTN
+          inicial={elegidoDecant.current}
+          precio={precio}
+          categorias={categorias ?? []}
+          onCambio={(v) => (elegidoDecant.current = v)}
+          recordarMedidas={`Se recuerdan para los próximos decants de ${tamano}.`}
+          aviso={
+            <p className="text-[12px]">
+              Es un producto aparte del frasco: así le podés armar cupones, promociones y una categoría solo para decants.
+              {frasco ? " La publicación del frasco no se toca." : ""}
+            </p>
+          }
+        />
+      ),
+      etiquetaOk: "Crear producto",
+      onAceptar: async () => {
+        const e = elegidoDecant.current;
+        try {
+          const { producto } = await crearProductoTN(datosDeCrear(e, precio));
+          onCambiar(decant.id, { publicacionTN: { productId: producto.id, variantId: producto.variantes[0].id } });
+          // Peso y medidas quedan en el tipo, para el próximo decant de este tamaño.
+          const envio = envioDe(e);
+          const idTipo = decant.tipo?.id;
+          if (idTipo)
+            onAjustes((a) => ({
+              decants: {
+                ...(a.decants ?? {}),
+                tipos: (a.decants?.tipos ?? []).map((t) => (t.id === idTipo ? { ...t, envioTN: envio } : t)),
+              },
+            }));
+          setProductos((l) => [...(l ?? []), producto]);
+        } catch (err) {
+          setErrorTN(`No se pudo crear el decant (${err.message}).`);
+        }
+      },
+    });
+  };
+
   // Lo único que esta pantalla agrega a perfumes.json, y solo cuando se elige.
   const vincular = (perfume, vinculo) => onCambiar(perfume.id, { publicacionTN: vinculo ?? undefined });
 
@@ -381,7 +454,7 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
             {enCajas
               ? "Las cajas de descubrimiento, cada una un producto propio. Se arman (perfumes, costos) y se crean en la tienda desde la pestaña Cajas."
               : enDecants
-              ? "Los decants, cada uno con su precio. Van como variante del producto del frasco. El tipo, el costo y la venta directa se arman en la pestaña Decants."
+              ? "Los decants, cada uno con su precio. Cada uno se crea como producto propio en la tienda (o, si preferís, como variante del frasco). El tipo, el costo y la venta directa se arman en la pestaña Decants."
               : "Un solo precio que deja la ganancia pague como pague el cliente. El nombre, la foto y el costo se cargan en el catálogo."}
           </p>
         </div>
@@ -576,7 +649,7 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
                   onCambiar={onCambiar}
                   onSoltarMargenTN={onSoltarMargenTN}
                   onFijarObjetivoTN={onFijarObjetivoTN}
-                  conexion={{ conectado: !!cuenta?.conectado, productos, porVariante, usadas, onVincular: vincular, onStock: cambiarStock, onPublicarVariante: publicarVariante, ajustesTN: ajustes.tiendaNube ?? {} }}
+                  conexion={{ conectado: !!cuenta?.conectado, productos, porVariante, usadas, onVincular: vincular, onStock: cambiarStock, onPublicarVariante: publicarVariante, onCrearProducto: crearDecantComoProducto, ajustesTN: ajustes.tiendaNube ?? {} }}
                   cuponesTienda={cupones ?? []}
                   productosTN={productos ?? []}
                 />

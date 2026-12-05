@@ -70,7 +70,7 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
           ? "No está asignado a ningún perfume."
           : `Está asignado a ${con.length} perfume${con.length === 1 ? "" : "s"}: se le saca a todos, con sus precios.` +
             (publicados > 0
-              ? ` ${publicados} ya ${publicados === 1 ? "tiene" : "tienen"} la variante publicada en Tiendanube: esa variante queda en la tienda y hay que sacarla a mano.`
+              ? ` ${publicados} ya ${publicados === 1 ? "está publicado" : "están publicados"} en Tiendanube: eso queda en la tienda y hay que sacarlo a mano.`
               : ""),
       etiquetaOk: "Quitar",
       peligro: con.length > 0,
@@ -126,7 +126,7 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
         (ofrecer
           ? "Toman el precio del tipo. Los que no tienen los ml del frasco quedan sin costo hasta que los cargues."
           : "Se pierden los precios propios de esos decants.") +
-        (publicados > 0 ? ` ${publicados} tienen la variante publicada en Tiendanube: queda en la tienda y hay que sacarla a mano.` : "") +
+        (publicados > 0 ? ` ${publicados} están publicados en Tiendanube: quedan en la tienda y hay que sacarlos a mano.` : "") +
         (consulta.trim() || soloSinMl || soloConDecant ? " Son solo los que se ven con la búsqueda o el filtro puestos." : ""),
       etiquetaOk: ofrecer ? "Ofrecer" : "Dejar de ofrecer",
       peligro: !ofrecer,
@@ -139,7 +139,7 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
     if (!e?.publicacionTN) return onAsignar([perfume.id], tipo.id, false);
     onConfirmar({
       titulo: `¿Dejar de ofrecer el decant de ${nombreDeTipo(tipo)} de "${perfume.nombre}"?`,
-      texto: "Tiene la variante publicada en Tiendanube: queda en la tienda y hay que sacarla a mano.",
+      texto: "Está publicado en Tiendanube: queda en la tienda y hay que sacarlo a mano.",
       etiquetaOk: "Dejar de ofrecer",
       peligro: true,
       onAceptar: () => onAsignar([perfume.id], tipo.id, false),
@@ -431,7 +431,7 @@ function FilaTipo({ tipo, formas, usos, onCambiar, onQuitar }) {
         )}
       </div>
 
-      <span className="k-num text-right text-[12px]" style={{ color: "var(--humo)" }} title={usos.publicados ? `${usos.publicados} con la variante publicada en Tiendanube` : undefined}>
+      <span className="k-num text-right text-[12px]" style={{ color: "var(--humo)" }} title={usos.publicados ? `${usos.publicados} publicados en Tiendanube` : undefined}>
         {usos.con.length === 0 ? "en ninguno" : `en ${usos.con.length}`}
       </span>
       <button onClick={onQuitar} title="Quitar este tipo" className="rounded-[3px] p-1.5" style={{ color: "var(--humo)" }}>

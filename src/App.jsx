@@ -2534,7 +2534,8 @@ export default function App() {
         <PestanaTiendaNube
           perfumes={perfumesResueltos}
           ajustes={ajustesResueltos}
-          onAjustes={(campos) => setAjustes((a) => ({ ...a, ...campos }))}
+          // Con una función, los campos salen de los ajustes de ese momento (recordar las medidas de un tipo de decant).
+          onAjustes={(campos) => setAjustes((a) => ({ ...a, ...(typeof campos === "function" ? campos(a) : campos) }))}
           onCambiar={cambiarPerfume}
           onSoltarMargenTN={soltarMargenTNDelCatalogo}
           onFijarObjetivoTN={fijarObjetivoTN}
