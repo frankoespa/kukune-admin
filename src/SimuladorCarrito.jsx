@@ -7,7 +7,7 @@ import { urlFoto } from "./almacenamiento";
 import { pctSinMiles } from "./numeros";
 import { condicionesDeCupon, describirCupon } from "./TiendaNube";
 import { cuponDeTiendanube, estadoDeCupon, IVA } from "./precios";
-import { precioEnCarrito, sePuedeSimular, simularCarrito } from "./cuentasCarrito";
+import { escalonesDe, precioEnCarrito, sePuedeSimular, simularCarrito } from "./cuentasCarrito";
 
 /* ============================================================
    Simulador de carrito de Tiendanube.
@@ -23,7 +23,8 @@ import { precioEnCarrito, sePuedeSimular, simularCarrito } from "./cuentasCarrit
    ============================================================ */
 
 const CUPON_VACIO = { porcentaje: 0, monto: 0, combinable: true, minimo: 0, deLaTienda: "" };
-const PROMO_VACIA = { tipo: "ninguna", x: 3, y: 2, unidades: 2, pct: 10 };
+// Progresivo: varios escalones, como en Tiendanube ("llevando 2, 10%; desde 3, 15%").
+const PROMO_VACIA = { tipo: "ninguna", x: 3, y: 2, escalones: [{ unidades: 2, pct: 10 }] };
 
 const Rotulo = ({ children }) => (
   <span className="k-col pb-2" style={{ color: "var(--tinta)" }}>
@@ -106,8 +107,8 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
   const [lineas, setLineas] = useState([]);
   const [promo, setPromo] = useState(PROMO_VACIA);
   const [cupon, setCupon] = useState(CUPON_VACIO);
-  // La forma con la que se miran los aportes de cada línea (null = la que menos deja).
-  const [formaAporte, setFormaAporte] = useState(null);
+  // La forma con la que se mira la ganancia de cada línea (null = la que menos deja).
+  const [formaLineas, setFormaLineas] = useState(null);
 
   const items = useMemo(() => (perfumes ?? []).filter((p) => sePuedeSimular(p, tn)), [perfumes, tn]);
   const porId = useMemo(() => new Map((perfumes ?? []).map((p) => [p.id, p])), [perfumes]);
@@ -117,9 +118,20 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
   const promoCuenta =
     promo.tipo === "xy" && promo.x > promo.y && promo.y >= 1
       ? { tipo: "xy", x: promo.x, y: promo.y }
-      : promo.tipo === "progresivo" && promo.unidades >= 1 && promo.pct > 0
-        ? { tipo: "progresivo", unidades: promo.unidades, pct: Math.min(promo.pct, 99) / 100 }
+      : promo.tipo === "progresivo"
+        ? (() => {
+            const escalones = escalonesDe({ escalones: promo.escalones.map((e) => ({ unidades: e.unidades, pct: e.pct / 100 })) });
+            return escalones.length ? { tipo: "progresivo", escalones } : null;
+          })()
         : null;
+  const cambiarEscalon = (k, campos) =>
+    setPromo((p) => ({ ...p, escalones: p.escalones.map((e, j) => (j === k ? { ...e, ...campos } : e)) }));
+  const agregarEscalon = () =>
+    setPromo((p) => {
+      const ultimo = p.escalones[p.escalones.length - 1] ?? { unidades: 1, pct: 5 };
+      return { ...p, escalones: [...p.escalones, { unidades: ultimo.unidades + 1, pct: Math.min(99, ultimo.pct + 5) }] };
+    });
+  const quitarEscalon = (k) => setPromo((p) => ({ ...p, escalones: p.escalones.filter((_, j) => j !== k) }));
   const cuponReal = cuponesTienda.find((c) => String(c.id) === String(cupon.deLaTienda)) ?? null;
   const vigentes = cuponesTienda.filter((c) => estadoDeCupon(c) === "vigente");
   const hayCupon = cupon.porcentaje > 0 || cupon.monto > 0;
@@ -142,6 +154,16 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
     [enCuenta, porId, tn, promo, cupon, cuponesTienda, productosTN]
   );
 
+  // Qué escalón se activa con este carrito (índice en la lista tal como se cargó).
+  const enPromo = r?.unidadesEnPromo ?? 0;
+  const escalonActivo = (() => {
+    if (promo.tipo !== "progresivo") return -1;
+    let k = -1;
+    promo.escalones.forEach((e, j) => {
+      if (e.pct > 0 && e.unidades <= enPromo && (k < 0 || e.unidades >= promo.escalones[k].unidades)) k = j;
+    });
+    return k;
+  })();
   const agregar = (p) =>
     setLineas((ls) =>
       ls.some((l) => l.id === p.id)
@@ -157,10 +179,10 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
     setCupon({ porcentaje: s.porcentaje * 100, monto: s.monto, combinable: s.combinable, minimo: s.minimo, deLaTienda: String(c.id) });
   };
 
-  // La forma de los aportes: la elegida si aplica, si no la que menos deja.
-  const iAporte = r
+  // La forma de la ganancia por línea: la elegida si aplica, si no la que menos deja.
+  const iLineas = r
     ? (() => {
-        const i = r.formas.findIndex((f) => f.forma.id === formaAporte);
+        const i = r.formas.findIndex((f) => f.forma.id === formaLineas);
         return i >= 0 && r.formas[i].aplica && r.formas[i].valida ? i : r.define;
       })()
     : -1;
@@ -219,16 +241,23 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
                   <th className={`${th} text-center`}>Cantidad</th>
                   {promoCuenta && <th className={`${th} text-center`}>Entra en la promo</th>}
                   <th className={th}>Subtotal</th>
-                  <th className={th} title="Cuánto más ganás por tener esta línea en el carrito, con la forma de pago elegida abajo">
-                    Suma a tu ganancia
+                  <th className={th}>
+                    Ganás
+                    {iLineas >= 0 && (
+                      <span className="block text-[9.5px] normal-case" style={{ color: "var(--humo)" }}>
+                        con {r.formas[iLineas].forma.nombre}
+                      </span>
+                    )}
                   </th>
+                  <th className={th}>Margen</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {r.filas.map((f) => {
                   const l = enCuenta[f.i];
-                  const aporte = f.aporte?.[iAporte] ?? null;
+                  const ganancia = f.ganancias?.[iLineas] ?? null;
+                  const margenLinea = ganancia === null || !(f.costoLinea > 0) ? null : ganancia / f.costoLinea;
                   const precioTN = Number(f.item.precioTN) || 0;
                   return (
                     <tr key={l.id} className="border-b" style={{ borderColor: "var(--linea)" }}>
@@ -305,8 +334,16 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
                       <td className={td} style={{ color: "var(--tinta)" }}>
                         {pesos(f.trasPromo)}
                       </td>
-                      <td className={`${td} font-semibold`} style={{ color: colorGanancia(aporte) }}>
-                        {aporte === null ? "—" : `${aporte >= 0 ? "+" : "−"}${pesos(Math.abs(aporte))}`}
+                      <td className={`${td} font-semibold`} style={{ color: colorGanancia(ganancia) }}>
+                        {ganancia === null ? "—" : pesos(ganancia)}
+                        {ganancia !== null && f.cantidad > 1 && (
+                          <small className="block text-[10.5px] font-normal" style={{ color: "var(--humo)" }}>
+                            {pesos(ganancia / f.cantidad)} c/u
+                          </small>
+                        )}
+                      </td>
+                      <td className={td} style={{ color: colorGanancia(margenLinea) }}>
+                        {margenLinea === null ? "—" : pctSinMiles(margenLinea, 1)}
                       </td>
                       <td className="px-1 py-1.5 text-right">
                         <button
@@ -339,7 +376,7 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
             >
               <option value="ninguna">Ninguna</option>
               <option value="xy">Llevá X, pagá Y</option>
-              <option value="progresivo">Progresivo (% desde N unidades)</option>
+              <option value="progresivo">Progresivo (escalones por unidades)</option>
             </select>
             {promo.tipo === "xy" && (
               <>
@@ -358,17 +395,63 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
               </>
             )}
             {promo.tipo === "progresivo" && (
-              <>
-                <span className="k-col pb-2" style={{ color: "var(--humo)" }}>
-                  desde
-                </span>
-                <label className="block w-[64px]" title="Unidades desde las que aplica">
-                  <NumberCell value={promo.unidades} onChange={(v) => setPromo((p) => ({ ...p, unidades: Math.max(1, Math.round(v)) }))} suffix="u." />
-                </label>
-                <label className="block w-[72px]" title="Descuento">
-                  <NumberCell value={promo.pct} onChange={(v) => setPromo((p) => ({ ...p, pct: Math.max(0, Math.min(99, v)) }))} suffix="%" />
-                </label>
-              </>
+              <div className="flex w-full flex-col gap-1.5 pl-1">
+                {promo.escalones.map((e, k) => (
+                  <div key={k} className="flex items-end gap-2">
+                    <span className="k-col whitespace-nowrap pb-2" style={{ color: "var(--humo)" }}>
+                      llevando desde
+                    </span>
+                    <label className="block w-[64px]" title={`Escalón ${k + 1}: unidades`}>
+                      <NumberCell
+                        value={e.unidades}
+                        onChange={(v) => cambiarEscalon(k, { unidades: Math.max(1, Math.round(v)) })}
+                        suffix="u."
+                      />
+                    </label>
+                    <span className="k-col pb-2" style={{ color: "var(--humo)" }}>
+                      descuento
+                    </span>
+                    <label className="block w-[72px]" title={`Escalón ${k + 1}: descuento`}>
+                      <NumberCell
+                        value={e.pct}
+                        onChange={(v) => cambiarEscalon(k, { pct: Math.max(0, Math.min(99, v)) })}
+                        suffix="%"
+                      />
+                    </label>
+                    {promo.escalones.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => quitarEscalon(k)}
+                        aria-label={`Quitar el escalón ${k + 1}`}
+                        className="mb-1 rounded-[3px] p-1 transition"
+                        style={{ color: "var(--humo)" }}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    {r && k === escalonActivo ? (
+                      <span
+                        className="k-col mb-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px]"
+                        style={{ background: "var(--verde)", color: "var(--papel)" }}
+                      >
+                        se activa · −{pesos(r.promoMonto)}
+                      </span>
+                    ) : r && e.pct > 0 && e.unidades > enPromo ? (
+                      <span className="mb-2 text-[11px]" style={{ color: "var(--humo)" }}>
+                        falta{e.unidades - enPromo === 1 ? "" : "n"} {e.unidades - enPromo} u.
+                      </span>
+                    ) : null}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={agregarEscalon}
+                  className="k-col flex w-fit items-center gap-1 rounded-[3px] border px-2.5 py-[5px] transition"
+                  style={{ borderColor: "var(--linea)", color: "var(--humo)", background: "var(--papel)" }}
+                >
+                  <Plus size={12} /> Agregar escalón
+                </button>
+              </div>
             )}
             {promo.tipo === "xy" && !(promo.x > promo.y) && (
               <span className="pb-2 text-[11.5px]" style={{ color: "var(--oxido)" }}>
@@ -381,7 +464,15 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
                   ? `Cada ${promoCuenta.x} unidades que entran en la promo, ${promoCuenta.x - promoCuenta.y} va${
                       promoCuenta.x - promoCuenta.y === 1 ? "" : "n"
                     } gratis: se supone que son las más baratas.`
-                  : `Con ${promoCuenta.unidades} o más unidades en la promo, −${pctSinMiles(promoCuenta.pct, 0)} sobre esas unidades.`}{" "}
+                  : `${promoCuenta.escalones
+                      .map((e) => `desde ${e.unidades} u. −${pctSinMiles(e.pct, 0)}`)
+                      .join(" · ")}: sobre las unidades que entran en la promo, manda el escalón más alto al que llega el carrito (no se suman).${
+                      !r
+                        ? ""
+                        : r.escalon
+                          ? ` Con este carrito entran ${enPromo} u. en la promo: se activa el de desde ${r.escalon.unidades} u. (−${pctSinMiles(r.escalon.pct, 0)}).`
+                          : ` Con este carrito entran ${enPromo} u. en la promo: no llega a ningún escalón.`
+                    }`}{" "}
                 Va antes del cupón y del descuento del medio de pago, y se supone que se combina con ellos. La casilla de cada
                 línea dice si ese producto entra (en Tiendanube la promo se arma para productos o categorías).
               </span>
@@ -471,7 +562,8 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
                 </span>
                 {conPromo && (
                   <span>
-                    Promo <b className="k-num">−{pesos(r.promoMonto)}</b>
+                    Promo{r.escalon ? ` (desde ${r.escalon.unidades} u. −${pctSinMiles(r.escalon.pct, 0)})` : ""}{" "}
+                    <b className="k-num">−{pesos(r.promoMonto)}</b>
                   </span>
                 )}
                 {r.cuponAplica && (
@@ -549,13 +641,12 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
                     const sinEnvio = envio + (f.comisionEnvio || 0);
                     const siRetira = f.ganancia === null || sinEnvio <= 0 ? null : f.ganancia + sinEnvio;
                     const margen = f.ganancia === null || !(r.costoTotal > 0) ? null : f.ganancia / r.costoTotal;
-                    const elegida = i === iAporte;
+                    const elegida = i === iLineas;
                     return (
                       <tr
                         key={f.forma.id}
-                        onClick={() => setFormaAporte(f.forma.id)}
+                        onClick={() => setFormaLineas(f.forma.id)}
                         className="cursor-pointer border-b"
-                        title='Clic para ver con esta forma de pago cuánto suma cada línea ("Suma a tu ganancia", arriba)'
                         style={{ borderColor: "var(--linea)", background: elegida ? "var(--zona-tn)" : undefined }}
                       >
                         {nombre}
@@ -611,8 +702,8 @@ export default function SimuladorCarrito({ perfumes, tn, cuponesTienda = [], pro
               </div>
               <p className="mt-2 text-[11.5px]" style={{ color: "var(--humo)" }}>
                 Es el carrito entero en una sola compra: un solo envío y los mínimos de cada forma de pago contra el total.
-                {iAporte >= 0 &&
-                  ` "Suma a tu ganancia" es cuánto más ganás por tener esa línea en el carrito, pagando con "${r.formas[iAporte].forma.nombre}" (clic en otra forma para cambiarla): el envío y las comisiones fijas ya los paga el resto, por eso los aportes no suman el total. "—" es que sin esa línea esa forma de pago no se ofrece.`}
+                {iLineas >= 0 &&
+                  ` La ganancia de cada producto, arriba, es la del carrito pagando con "${r.formas[iLineas].forma.nombre}" (tocá otra forma en esta tabla para cambiarla, queda resaltada): cada uno se lleva su parte de la promo, el cupón, las comisiones y el envío según lo que paga, menos su costo, así que entre todos suman la ganancia del carrito.`}
                 {envio > 0 && ` "Si retira" es lo que te queda si lo retira en mano: ahí no pagás el envío.`} Es una prueba: no se
                 guarda ni toca ningún precio.
               </p>

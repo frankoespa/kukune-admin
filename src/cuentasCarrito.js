@@ -35,9 +35,31 @@ export function precioEnCarrito(item, ajustesTN = {}) {
 export const sePuedeSimular = (item, ajustesTN = {}) =>
   Number(item?.costo) > 0 && precioEnCarrito(item, ajustesTN) > 0;
 
+/* Los escalones de una promo progresiva, limpios y de menor a mayor. En
+   Tiendanube se cargan varios ("llevando 2, 10%; desde 3, 15%"): manda el más
+   alto al que llega el carrito, no se suman. Acepta también la forma de un
+   escalón solo ({unidades, pct}). */
+export function escalonesDe(promo) {
+  const crudos = Array.isArray(promo?.escalones) ? promo.escalones : [{ unidades: promo?.unidades, pct: promo?.pct }];
+  return crudos
+    .map((e) => ({
+      unidades: Math.max(1, Math.floor(Number(e?.unidades) || 0)),
+      pct: Math.min(0.99, Math.max(0, Number(e?.pct) || 0)),
+    }))
+    .filter((e) => e.pct > 0)
+    .sort((a, b) => a.unidades - b.unidades);
+}
+
+/* El escalón que le toca a `n` unidades (null si no llega a ninguno). */
+export function escalonDe(promo, n) {
+  let elegido = null;
+  for (const e of escalonesDe(promo)) if (n >= e.unidades) elegido = e;
+  return elegido;
+}
+
 /* El descuento de la promo por cantidad, repartido por línea.
    `unidades`: [{linea, precio}] de las líneas que ENTRAN en la promo.
-   promo: {tipo: "xy", x, y} | {tipo: "progresivo", unidades, pct (fracción)}.
+   promo: {tipo: "xy", x, y} | {tipo: "progresivo", escalones: [{unidades, pct (fracción)}]}.
    -> Map linea -> monto descontado. */
 export function descuentoDePromo(unidades, promo) {
   const porLinea = new Map();
@@ -53,14 +75,13 @@ export function descuentoDePromo(unidades, promo) {
     const orden = unidades.slice().sort((a, b) => a.precio - b.precio);
     for (let i = 0; i < gratis; i++) sumar(orden[i].linea, orden[i].precio);
   } else if (promo.tipo === "progresivo") {
-    const desde = Math.max(1, Math.floor(Number(promo.unidades) || 0));
-    const pct = Math.min(0.99, Math.max(0, Number(promo.pct) || 0));
-    if (n >= desde && pct > 0) for (const u of unidades) sumar(u.linea, u.precio * pct);
+    const pct = escalonDe(promo, n)?.pct ?? 0;
+    if (pct > 0) for (const u of unidades) sumar(u.linea, u.precio * pct);
   }
   return porLinea;
 }
 
-/* La cuenta de un carrito, sin los aportes por línea.
+/* La cuenta de un carrito, sin la ganancia por línea.
    lineas: [{item, cantidad, enPromo}] (enPromo: undefined = entra).
    cupon: {porcentaje (fracción), monto, combinable, minimo, real?} — `real` es
    el cupón de la tienda, para saber a qué líneas aplica. */
@@ -120,6 +141,9 @@ function cuenta({ lineas, ajustesTN = {}, promo = null, cupon = null, productosT
     unidades,
     subtotalLista,
     promoMonto,
+    // Para decir qué escalón de la progresiva se activa y cuánto falta.
+    unidadesEnPromo: enLaPromo.length,
+    escalon: promo?.tipo === "progresivo" ? escalonDe(promo, enLaPromo.length) : null,
     subtotal,
     costoTotal,
     conCupon,
@@ -131,25 +155,43 @@ function cuenta({ lineas, ajustesTN = {}, promo = null, cupon = null, productosT
   };
 }
 
-/* El carrito con lo que aporta cada línea: la ganancia del carrito entero
-   menos la del carrito sin esa línea, forma por forma. Es la respuesta a "si
-   le sumo un decant a este frasco, ¿cuánto más gano?": el envío, la comisión
-   sobre el envío y los mínimos ya los paga el resto del carrito, así que no se
-   le reparten. Por eso los aportes NO suman la ganancia total. `null` en una
-   forma si con o sin la línea esa forma no aplica. */
+/* El carrito con la ganancia de cada línea: la ganancia del carrito entero
+   repartida entre las líneas por lo que paga cada una (con la promo y el cupón
+   ya aplicados), menos su costo. Todo lo que se descuenta es proporcional a lo
+   cobrado —descuento del medio de pago, comisión, IVA, percepción, retención—
+   salvo el envío que pagás vos y la comisión sobre el envío del cliente, que
+   son uno por carrito y se reparten igual, por lo cobrado (mismo criterio que
+   el envío compartido en Ventas de ML). Así las líneas SUMAN la ganancia del
+   carrito, forma por forma, al peso: el redondeo se lo lleva la última.
+   `null` en una forma si esa forma no se ofrece o no hay ganancia. */
 export function simularCarrito(opciones) {
   const total = cuenta(opciones);
-  const aportes = total.filas.map((f) => {
-    const sin = cuenta({ ...opciones, lineas: opciones.lineas.filter((_, j) => j !== f.i) });
-    return total.formas.map((ft, k) => {
-      const fs = sin.formas[k];
-      if (!ft.valida || !ft.aplica || ft.ganancia === null) return null;
-      // Sin la línea el carrito puede quedar vacío: aporta toda la ganancia.
-      if (sin.unidades === 0) return ft.ganancia;
-      if (!fs?.valida || !fs.aplica || fs.ganancia === null) return null;
-      return ft.ganancia - fs.ganancia;
-    });
+  const { filas } = total;
+  // Lo que paga cada línea antes del descuento del medio de pago.
+  const cobrado = filas.map((f) => {
+    const cupon = total.cuponAplica && f.alcanceCupon && f.alcanceCupon !== "no" && total.baseCupon > 0
+      ? (total.cuponMonto * f.trasPromo) / total.baseCupon
+      : 0;
+    return Math.max(0, f.trasPromo - cupon);
   });
-  total.filas.forEach((f, k) => (f.aporte = aportes[k]));
+  const suma = cobrado.reduce((a, x) => a + x, 0);
+  const pesosDe = suma > 0 ? cobrado.map((x) => x / suma) : filas.map(() => 1 / (filas.length || 1));
+
+  const porForma = total.formas.map((ft) => {
+    if (!ft.valida || !ft.aplica || ft.ganancia === null) return filas.map(() => null);
+    const neto = ft.llega - total.envioAplicado - (ft.comisionEnvio || 0);
+    const crudas = filas.map((f, k) => pesosDe[k] * neto - f.costo * f.cantidad);
+    // Redondeadas al peso y la última se lleva la diferencia: suman exacto.
+    const redondas = crudas.map((g) => Math.round(g));
+    if (redondas.length) {
+      const resto = Math.round(ft.ganancia) - redondas.reduce((a, g) => a + g, 0);
+      redondas[redondas.length - 1] += resto;
+    }
+    return redondas;
+  });
+  filas.forEach((f, k) => {
+    f.ganancias = porForma.map((g) => g[k]);
+    f.costoLinea = f.costo * f.cantidad;
+  });
   return total;
 }

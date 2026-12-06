@@ -1491,18 +1491,30 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   carrito mezclado:
   - **Promo por cantidad por unidades concretas**: en "Llevá X pagá Y" van
     gratis **las más baratas** de las que entran (supuesto, no confirmado en la
-    ayuda de Tiendanube; el panel lo dice). Progresivo: % sobre las que entran
-    si llegan a N. Una casilla por línea dice si entra. Se pasa como descuento
-    equivalente (va 2°, antes del cupón).
+    ayuda de Tiendanube; el panel lo dice). **Progresivo con escalones**, como
+    en Tiendanube ("desde 2 u. 10% · desde 3 u. 15%", pedido de Franco): manda
+    **el escalón más alto al que llega** el carrito, no se suman
+    (`escalonesDe` / `escalonDe`, que aceptan también la forma vieja de un
+    escalón `{unidades, pct}`). **Qué escalón se activa va escrito**: marca
+    verde "se activa · −$X" en su renglón, "falta N u." en los de arriba, la
+    frase de abajo dice cuántas unidades entran, y el resumen dice "Promo
+    (desde 3 u. −15%)" (`cuenta()` devuelve `unidadesEnPromo` y `escalon`).
+    Una casilla por línea dice si entra. Se pasa
+    como descuento equivalente (va 2°, antes del cupón).
   - **Cupón por línea**: uno real limitado a productos/categorías
     (`aQuienAplica`) se calcula solo sobre las líneas a las que aplica y se pasa
     como monto fijo. Su mínimo, contra el subtotal con la promo.
-- **"Suma a tu ganancia"** por línea = ganancia del carrito − la del carrito sin
-  esa línea, con la forma elegida (clic en una fila de formas; por defecto la que
-  menos deja). Es marginal a propósito: el envío y las comisiones fijas ya los
-  paga el resto, así que **los aportes no suman el total**. `—` si sin la línea
-  esa forma no se ofrece (mínimo). Con un 3x2 puede dar números grandes: sacar
-  los decants hace que el regalado pase a ser un frasco, y eso es real.
+- **La ganancia de cada producto** (columnas Ganás y Margen de las líneas, con
+  la forma elegida: clic en una fila de formas; por defecto la que menos deja)
+  es **la ganancia del carrito repartida por lo que paga cada línea** (con la
+  promo y su parte del cupón), menos su costo. Todo lo que se descuenta es
+  proporcional a lo cobrado salvo el envío que pagás vos y la comisión sobre el
+  envío del cliente, que se reparten igual, por lo cobrado. Así **las líneas
+  suman la ganancia del carrito al peso** (la última se lleva el redondeo;
+  probado desde Node con y sin promo y cupón). Con 2+ unidades dice "c/u".
+- Reemplazó a **"Suma a tu ganancia"** (ganancia del carrito − la del carrito
+  sin esa línea), que Franco no encontró útil: era marginal, no sumaba el total
+  y no decía cuánto deja cada producto. No reponerla sin preguntar.
 - El buscador se **cierra al agregar**: abierto tapaba los +/− de las líneas y
   un clic en "+" agregaba otro perfume.
 
