@@ -348,6 +348,24 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   - **No mueve el stock del perfume**: al abrir un frasco para decants, Franco
     corrige el Total en el catálogo (decisión suya). Tampoco baja las cajas de
     descubrimiento que llevan ese decant.
+- **"Fuente": si hay un frasco disponible para sacar decants** (pedido de
+  Franco). Un check por **perfume** (no por tamaño: el frasco es uno) en la
+  pestaña Decants, solo en los que ofrecen alguno. Se guarda `sinFuente: true`
+  únicamente cuando no hay; sin la clave = hay, sin migración.
+  - **Destildarlo manda 0 a Tiendanube**, a todos los decants vinculados de
+    ese perfume, sin pasar por "✓ mandar". Los dos sentidos piden confirmación
+    con `Dialogo` (pedido de Franco) y cancelar no cambia ni la marca; si no hay
+    nada que mandar, cambia solo la marca y sin diálogo. Va en una sola cola (`ponerStock`, `RESPIRO_MS`)
+    por el tope de 2 pedidos/s, así tocar varios seguidos no los junta.
+  - La marca se guarda **aunque la tienda falle**. Sin fuente la celda "En TN"
+    no se escribe: tiene que ser 0, y si la tienda muestra otra cosa va en óxido
+    con "poner en 0" para reintentar (`CeldaSinFuente`).
+  - **Volver a tildarlo manda 5** (`STOCK_CON_FUENTE`, pedido de Franco), sin importar cuántas había antes. Si falla, la celda dice "No
+    quedó en 5: …" y se corrige escribiendo el número y con "✓ mandar". Un
+    decant en `∞` no se toca en ninguno de los dos sentidos.
+  - La columna va en piedra (`--zona-stock`), como Stock en el catálogo.
+    Filtro "N sin fuente", con la regla de los demás. No toca el stock del
+    perfume, la venta directa ni las cajas que llevan ese decant.
 - **Tiendanube tiene dos modos: Frascos | Decants** (pedido de Franco: más
   práctico que mezclarlos), recordado en `localStorage` (`kukune:modo-tn`).
   Buscador, filtros, Aplicar a todos y Actualizar precios trabajan **solo sobre

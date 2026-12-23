@@ -17,6 +17,7 @@ import {
   CLAVES_TN,
   costoPorMl,
   formatoMl,
+  idDecant,
   nombreDeTipo,
   tiposDeDecant,
   vendibleDeDecant,
@@ -35,15 +36,27 @@ import {
    frasco abierto para sacar decants. Se lee en vivo y no se guarda, igual que en
    el catálogo, y no mueve el stock del perfume.
 
+   "Fuente" es si hay un frasco disponible para sacar decants. Se guarda solo
+   cuando NO hay (`sinFuente: true` en el perfume); sacar el check pone en 0 en
+   Tiendanube todos los decants de ese perfume, y volver a ponerlo los deja en
+   STOCK_CON_FUENTE.
+
    Las cuentas están en `cuentasDecant.js`. El costo de un decant no se guarda:
    sale del costo del perfume ÷ sus ml × los ml del decant + frasco + caja.
    ============================================================ */
 
-const ANCHO_FIJO = "52px minmax(200px,1fr) 56px 84px";
+const ANCHO_FIJO = "52px minmax(200px,1fr) 56px 84px 72px";
 const ANCHO_TIPO = "40px 84px 104px 84px 96px 92px";
 const columnasDe = (n) => [ANCHO_FIJO, ...Array.from({ length: n }, () => ANCHO_TIPO)].join(" ");
 
 const colorGanancia = (g) => (g === null ? "var(--humo-claro)" : g >= 0 ? "var(--verde)" : "var(--oxido)");
+
+// Con cuántas unidades queda cada decant al volver a tener frasco.
+const STOCK_CON_FUENTE = 5;
+
+// Tiendanube deja 2 pedidos por segundo: los de la fuente van de a uno.
+const RESPIRO_MS = 600;
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 const nuevoId = () => crypto.randomUUID().slice(0, 8);
 
@@ -53,10 +66,13 @@ const nuevoId = () => crypto.randomUUID().slice(0, 8);
    queda en `null`, que es "no se sabe" y nunca cero.
 
    Lo que la tienda acepta se anota encima en vez de releer todos los productos.
-   -> [Map(id del decant -> número | "inf" | null), mandar] */
+   -> { stockTN: Map(id del decant -> número | "inf" | null), mandar,
+        ponerStock, envios: { id del decant -> "mandando" | { error } } } */
 function useStockDeDecants(vendibles) {
   const [productos, setProductos] = useState(null);
   const [escrito, setEscrito] = useState({});
+  const [envios, setEnvios] = useState({});
+  const cola = useRef(Promise.resolve());
 
   useEffect(() => {
     let vigente = true;
@@ -85,13 +101,32 @@ function useStockDeDecants(vendibles) {
     try {
       await actualizarVarianteTN(v.productId, v.variantId, { stock });
       setEscrito((e) => ({ ...e, [v.variantId]: stock }));
+      setEnvios((b) => (b[vendible.id]?.error ? { ...b, [vendible.id]: undefined } : b));
       return null;
     } catch (e) {
       return e.message || "No se pudo";
     }
   }, []);
 
-  return [mapa, mandar];
+  /* ESCRIBE EN TIENDANUBE: el mismo stock a los decants de un perfume, al sacar
+     o poner su fuente. Una sola cola para todos: tocar varios checks seguidos no junta pedidos. Uno que
+     falla no frena a los demás, y su error queda en la celda. */
+  const ponerStock = useCallback(
+    (cuales, stock) => {
+      if (!cuales.length) return;
+      setEnvios((b) => ({ ...b, ...Object.fromEntries(cuales.map((v) => [v.id, "mandando"])) }));
+      cola.current = cola.current.then(async () => {
+        for (const v of cuales) {
+          const error = await mandar(v, stock);
+          setEnvios((b) => ({ ...b, [v.id]: error ? { error } : undefined }));
+          await espera(RESPIRO_MS);
+        }
+      });
+    },
+    [mandar]
+  );
+
+  return { stockTN: mapa, mandar, ponerStock, envios };
 }
 
 export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar, onAsignar, onFijarObjetivo, onSoltarMargen, onConfirmar }) {
@@ -99,6 +134,7 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
   const [soloSinMl, setSoloSinMl] = useState(false);
   const [soloConDecant, setSoloConDecant] = useState(false);
   const [soloSinStock, setSoloSinStock] = useState(false);
+  const [soloSinFuente, setSoloSinFuente] = useState(false);
   const tipos = tiposDeDecant(ajustes);
   const vendibles = useMemo(
     () =>
@@ -110,7 +146,34 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
       ),
     [perfumes, ajustes]
   );
-  const [stockTN, mandarStock] = useStockDeDecants(vendibles);
+  const { stockTN, mandar: mandarStock, ponerStock, envios } = useStockDeDecants(vendibles);
+
+  /* Sacar la fuente guarda la marca y manda 0; volver a ponerla manda
+     STOCK_CON_FUENTE. La marca queda aunque la tienda falle: que haya o no
+     frasco es cierto igual, y la celda avisa cuál no se pudo cambiar.
+     Pide confirmación en los dos sentidos; si no hay nada que mandar (ninguno
+     publicado, o ya están en 0) sólo cambia la marca. */
+  const cambiarFuente = (perfume, tiene) => {
+    const suyos = vendibles.filter((v) => v.decantDe.id === perfume.id && vinculoTN(v) && stockTN.get(v.id) !== "inf");
+    const cuales = tiene ? suyos : suyos.filter((v) => stockTN.get(v.id) !== 0);
+    const stock = tiene ? STOCK_CON_FUENTE : 0;
+    const aplicar = () => {
+      onCambiar(perfume.id, { sinFuente: tiene ? undefined : true });
+      ponerStock(cuales, stock);
+    };
+    if (!cuales.length) return aplicar();
+    const tamanos = cuales.map((v) => nombreDeTipo(v.tipo)).join(", ");
+    onConfirmar({
+      titulo: tiene ? `¿Hay frasco para los decants de "${perfume.nombre}"?` : `¿"${perfume.nombre}" se quedó sin frasco para decants?`,
+      texto:
+        `Se cambia ahora en la tienda real: ${cuales.length === 1 ? "el decant" : "los decants"} de ${tamanos} ` +
+        `${cuales.length === 1 ? "pasa" : "pasan"} a ${stock} unidades en Tiendanube` +
+        (tiene ? "." : ` y no se ${cuales.length === 1 ? "puede" : "pueden"} comprar hasta que vuelvas a tildarlo.`),
+      etiquetaOk: `Poner en ${stock}`,
+      peligro: !tiene,
+      onAceptar: aplicar,
+    });
+  };
   // Los que tienen algún decant en cero, y se sabe: "?" y "∞" no cuentan.
   const agotados = useMemo(() => vendibles.filter((v) => stockTN.get(v.id) === 0), [vendibles, stockTN]);
   const decants = ajustes.decants ?? {};
@@ -157,6 +220,7 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
     let base = perfumes;
     if (soloSinMl) base = base.filter((p) => !(Number(p.ml) > 0));
     if (soloConDecant) base = base.filter((p) => (p.decants ?? []).length > 0);
+    if (soloSinFuente) base = base.filter(faltaFuente);
     if (soloSinStock) {
       const ids = new Set(agotados.map((v) => v.decantDe.id));
       base = base.filter((p) => ids.has(p.id));
@@ -180,9 +244,10 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
         ids: ordenar(filtrados, (p) => p.nombre, orden.dir).map((p) => p.id),
       };
     return alfabetico.current.ids.map((id) => porId.get(id)).filter(Boolean);
-  }, [perfumes, consulta, soloSinMl, soloConDecant, soloSinStock, agotados, orden]);
+  }, [perfumes, consulta, soloSinMl, soloConDecant, soloSinStock, soloSinFuente, agotados, orden]);
 
   const sinMl = perfumes.filter((p) => !(Number(p.ml) > 0)).length;
+  const sinFuente = perfumes.filter(faltaFuente).length;
   const conDecant = perfumes.filter((p) => (p.decants ?? []).length > 0).length;
 
   /* Ofrecer o sacar un tipo en todos los que se ven, con confirmación. Sacar
@@ -198,7 +263,7 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
           ? "Toman el precio del tipo. Los que no tienen los ml del frasco quedan sin costo hasta que los cargues."
           : "Se pierden los precios propios de esos decants.") +
         (publicados > 0 ? ` ${publicados} están publicados en Tiendanube: quedan en la tienda y hay que sacarlos a mano.` : "") +
-        (consulta.trim() || soloSinMl || soloConDecant || soloSinStock ? " Son solo los que se ven con la búsqueda o el filtro puestos." : ""),
+        (consulta.trim() || soloSinMl || soloConDecant || soloSinStock || soloSinFuente ? " Son solo los que se ven con la búsqueda o el filtro puestos." : ""),
       etiquetaOk: ofrecer ? "Ofrecer" : "Dejar de ofrecer",
       peligro: !ofrecer,
       onAceptar: () => onAsignar(cuales.map((p) => p.id), tipo.id, ofrecer),
@@ -280,6 +345,21 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
             {soloConDecant && conDecant === 0 ? "Ver todos" : `${conDecant} con decants`}
           </button>
         )}
+        {(sinFuente > 0 || soloSinFuente) && (
+          <button
+            onClick={() => setSoloSinFuente((v) => !v)}
+            aria-pressed={soloSinFuente}
+            title="Perfumes con decants y sin un frasco disponible para sacarlos."
+            className="k-col rounded-[3px] border px-3 py-[7px] transition"
+            style={{
+              borderColor: soloSinFuente ? "var(--tinta)" : "var(--linea)",
+              color: soloSinFuente ? "var(--tinta)" : "var(--humo)",
+              background: soloSinFuente ? "var(--vidrio-hondo)" : "transparent",
+            }}
+          >
+            {soloSinFuente && sinFuente === 0 ? "Ver todos" : `${sinFuente} sin fuente`}
+          </button>
+        )}
         {(agotados.length > 0 || soloSinStock) && (
           <button
             onClick={() => setSoloSinStock((v) => !v)}
@@ -327,10 +407,14 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
       {/* Escrito y no en un `title`, como la explicación del stock del catálogo. */}
       {tipos.length > 0 && (
         <p className="mb-2 text-[12px] leading-relaxed" style={{ color: "var(--humo)" }}>
+          <span style={{ color: "var(--tinta)" }}>Fuente</span> es si tenés un frasco disponible para
+          sacar decants. Al destildarlo, todos los decants de ese perfume pasan a{" "}
+          <span className="k-num">0</span> en Tiendanube y no se pueden comprar. Al
+          volver a tildarlo pasan a <span className="k-num">{STOCK_CON_FUENTE}</span>. Las dos cosas piden confirmación. Para otro número,
+          escribilo y tocá "mandar".{" "}
           <span style={{ color: "var(--tinta)" }}>En TN</span> son las unidades de ese decant en
-          Tiendanube. Si no tenés un frasco abierto, poné <span className="k-num">0</span> y tocá
-          "mandar": no se puede comprar hasta que le vuelvas a cargar. No cambia el stock del
-          perfume. Un <span className="k-num">?</span> quiere decir que no se sabe, nunca cero.
+          Tiendanube; no cambia el stock del perfume. Un <span className="k-num">?</span> quiere decir
+          que no se sabe, nunca cero.
         </p>
       )}
 
@@ -360,6 +444,9 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
                   onSoltarMargen={onSoltarMargen}
                   stockTN={stockTN}
                   onMandarStock={mandarStock}
+                  onFuente={cambiarFuente}
+                  onPonerStock={ponerStock}
+                  envios={envios}
                 />
               ))}
             </ul>
@@ -369,6 +456,9 @@ export default function PestanaDecants({ perfumes, ajustes, onAjustes, onCambiar
     </section>
   );
 }
+
+// Sólo importa en los que ofrecen algún decant.
+const faltaFuente = (p) => !!p.sinFuente && (p.decants ?? []).length > 0;
 
 /* ---------- Tipos ---------- */
 
@@ -558,6 +648,8 @@ function Encabezado({ tipos, columnas, orden, onOrdenar }) {
         <span className="col-span-4 k-col px-2 py-1.5" style={{ color: "var(--humo)" }}>
           Perfume
         </span>
+        {/* Piedra, como Stock en el catálogo: es dónde están los frascos. */}
+        <span className="self-stretch" style={{ background: "var(--zona-stock-honda)" }} />
         {tipos.map((t) => (
           <span key={t.id} className="col-span-6 grid self-stretch" style={{ gridTemplateColumns: "subgrid" }}>
             <span className="col-span-5 k-col px-2 py-1.5" style={{ background: "var(--zona-decant-honda)", color: "var(--tinta)" }}>
@@ -574,6 +666,7 @@ function Encabezado({ tipos, columnas, orden, onOrdenar }) {
         {col("Perfume", "transparent", "nombre", "text-left")}
         {col("ml", "transparent", "ml")}
         {col("$ por ml", "transparent", "porMl")}
+        {col("Fuente", "var(--zona-stock)", null, "text-center")}
         {tipos.map((t) => (
           <FragmentoEncabezado key={t.id} col={col} />
         ))}
@@ -596,9 +689,11 @@ function FragmentoEncabezado({ col }) {
   );
 }
 
-function FilaDecants({ perfume, tipos, columnas, onAsignar, onQuitar, onCambiar, onFijarObjetivo, onSoltarMargen, stockTN, onMandarStock }) {
+function FilaDecants({ perfume, tipos, columnas, onAsignar, onQuitar, onCambiar, onFijarObjetivo, onSoltarMargen, stockTN, onMandarStock, onFuente, onPonerStock, envios }) {
   const porMl = costoPorMl(perfume);
   const ml = Number(perfume.ml) > 0 ? Number(perfume.ml) : null;
+  const ofrece = (perfume.decants ?? []).length > 0;
+  const bajando = tipos.some((t) => envios[idDecant(perfume.id, t.id)] === "mandando");
   return (
     <li className="group grid items-center overflow-hidden rounded-[4px] border py-1.5" style={{ gridTemplateColumns: columnas, borderColor: "var(--linea)", background: "var(--papel)" }}>
       <div className="px-1.5">
@@ -624,6 +719,22 @@ function FilaDecants({ perfume, tipos, columnas, onAsignar, onQuitar, onCambiar,
       >
         {porMl ? pesos(Math.round(porMl)) : "—"}
       </span>
+      <div className="flex items-center justify-center self-stretch px-1" style={{ background: "var(--zona-stock)" }}>
+        {ofrece && (
+          <input
+            type="checkbox"
+            checked={!perfume.sinFuente}
+            disabled={bajando}
+            onChange={(e) => onFuente(perfume, e.target.checked)}
+            title={
+              perfume.sinFuente
+                ? `Sin frasco para sacar decants. Tildarlo pone sus decants en ${STOCK_CON_FUENTE} en la tienda real.`
+                : "Hay un frasco para sacar decants. Destildarlo pone sus decants en 0 en la tienda real."
+            }
+            aria-label={`Hay frasco disponible para los decants de ${perfume.nombre}`}
+          />
+        )}
+      </div>
       {tipos.map((t) => {
         const entrada = (perfume.decants ?? []).find((e) => e.tipo === t.id);
         const vendible = entrada ? vendibleDeDecant(perfume, entrada, t) : null;
@@ -633,6 +744,9 @@ function FilaDecants({ perfume, tipos, columnas, onAsignar, onQuitar, onCambiar,
             vendible={vendible}
             stock={stockTN.get(vendible.id) ?? null}
             onMandarStock={onMandarStock}
+            sinFuente={!!perfume.sinFuente}
+            envio={envios[vendible.id]}
+            onPonerStock={onPonerStock}
             onQuitar={() => onQuitar(perfume, t)}
             onCambiar={onCambiar}
             onFijarObjetivo={onFijarObjetivo}
@@ -663,7 +777,7 @@ function CeldasSinDecant({ tipo, onOfrecer }) {
    margen o ganancia los fija (acá, como objetivo PROPIO que pisa al del tipo);
    la X de uno propio vuelve al del tipo, y la de uno heredado deja el precio a
    mano. */
-function CeldasDecant({ vendible: v, stock, onMandarStock, onQuitar, onCambiar, onFijarObjetivo, onSoltarMargen }) {
+function CeldasDecant({ vendible: v, stock, onMandarStock, sinFuente, envio, onPonerStock, onQuitar, onCambiar, onFijarObjetivo, onSoltarMargen }) {
   const objetivo = objetivoDirecto(v);
   const clavado = objetivo != null;
   const propio = !v.hereda.directo;
@@ -746,15 +860,51 @@ function CeldasDecant({ vendible: v, stock, onMandarStock, onQuitar, onCambiar, 
         que: "la ganancia",
         color: colorGanancia(ganancia),
       })}
-      <CeldaStockTN vendible={v} valor={stock} onMandar={onMandarStock} />
+      {sinFuente && vinculoTN(v) ? (
+        <CeldaSinFuente vendible={v} valor={stock} envio={envio} onPonerStock={onPonerStock} />
+      ) : (
+        <CeldaStockTN vendible={v} valor={stock} envio={envio} onMandar={onMandarStock} />
+      )}
     </>
+  );
+}
+
+/* El stock de un decant cuyo perfume no tiene fuente: no se escribe a mano,
+   tiene que ser 0. Si la tienda todavía muestra otra cosa (falló el pedido, se
+   publicó después o se cambió desde allá) lo dice en óxido y deja reintentar. */
+function CeldaSinFuente({ vendible: v, valor, envio, onPonerStock }) {
+  const mandando = envio === "mandando";
+  const enCero = valor === 0;
+  const color = enCero || mandando ? "var(--humo)" : "var(--oxido)";
+  return (
+    <div className="px-3 text-right" style={{ background: "var(--zona-tn)" }}>
+      <span className="k-num text-[13px]" style={{ color }}>
+        {valor === "inf" ? "∞" : valor ?? "?"}
+      </span>
+      <div className="mt-0.5 text-[10.5px] leading-tight" style={{ color }}>
+        {mandando ? (
+          "bajando a 0…"
+        ) : enCero ? (
+          "sin fuente"
+        ) : valor === "inf" ? (
+          "sin cuenta de stock: sacalo en la tienda"
+        ) : (
+          <>
+            {envio?.error && <span className="block">{envio.error}</span>}
+            <button onClick={() => onPonerStock([v], 0)} title={`Ponerle 0 unidades a ${v.nombre} en la tienda real`} className="underline">
+              poner en 0
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
 /* Las unidades de un decant en Tiendanube. Escribir no manda nada: junta el
    número y recién el tilde escribe en la tienda, un solo pedido, igual que los
    +/− del catálogo. Si falla, lo escrito queda para reintentar. */
-function CeldaStockTN({ vendible: v, valor, onMandar }) {
+function CeldaStockTN({ vendible: v, valor, envio, onMandar }) {
   const [pendiente, setPendiente] = useState(null);
   const [mandando, setMandando] = useState(false);
   const [error, setError] = useState(null);
@@ -774,6 +924,13 @@ function CeldaStockTN({ vendible: v, valor, onMandar }) {
     setError(null);
   };
 
+  // Lo que está haciendo el check de Fuente con este decant.
+  const avisoFuente = envio && (
+    <div className="mt-0.5 text-right text-[10.5px] leading-tight" style={{ color: envio.error ? "var(--oxido)" : "var(--humo)" }}>
+      {envio.error ? `No quedó en ${STOCK_CON_FUENTE}: ${envio.error}` : `poniendo ${STOCK_CON_FUENTE}…`}
+    </div>
+  );
+
   if (!editable) {
     const vinculado = !!vinculoTN(v);
     return (
@@ -791,6 +948,7 @@ function CeldaStockTN({ vendible: v, valor, onMandar }) {
         <span className="k-num text-[13px]" style={{ color: "var(--humo-claro)" }}>
           {!vinculado ? "—" : valor === "inf" ? "∞" : "?"}
         </span>
+        {avisoFuente}
       </div>
     );
   }
@@ -799,7 +957,7 @@ function CeldaStockTN({ vendible: v, valor, onMandar }) {
     <div className="px-1.5" style={{ background: "var(--zona-tn)" }}>
       <NumberCell
         value={pendiente ?? valor}
-        onChange={(n) => !mandando && setPendiente(Math.max(0, Math.trunc(n)))}
+        onChange={(n) => !mandando && envio !== "mandando" && setPendiente(Math.max(0, Math.trunc(n)))}
       />
       {hayCambio ? (
         <div className="mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-[10.5px] leading-tight">
@@ -821,12 +979,13 @@ function CeldaStockTN({ vendible: v, valor, onMandar }) {
           )}
         </div>
       ) : (
-        valor === 0 && (
+        valor === 0 && envio !== "mandando" && (
           <div className="mt-0.5 text-right text-[10.5px] leading-tight" style={{ color: "var(--oxido)" }}>
             sin stock
           </div>
         )
       )}
+      {avisoFuente}
       {error && hayCambio && (
         <div className="mt-0.5 text-right text-[10.5px] leading-tight" style={{ color: "var(--oxido)" }}>
           {error}
