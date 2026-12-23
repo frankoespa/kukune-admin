@@ -335,7 +335,19 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   `CampoProtegido`; quitar un tipo avisa cuántos perfumes y variantes publicadas
   tiene, y la variante queda en la tienda), botones "Ofrecer 10 ml en N" / "sacar"
   sobre los que se ven, y por perfume y tipo: casilla, costo y el par
-  precio/margen/ganancia de **venta directa**. Lo de Tiendanube no va acá.
+  precio/margen/ganancia de **venta directa**. Lo de Tiendanube no va acá, salvo
+  el stock.
+- **Stock de los decants: columna "En TN" de la pestaña Decants** (pedido de
+  Franco: sin un frasco abierto pone 0 y no se puede comprar). Es un número por
+  decant, el que hay en Tiendanube: se lee al entrar (`useStockDeDecants`, con
+  `stockPorPerfume` sobre los vendibles) y **no se guarda**. Escribir no manda
+  nada; "✓ mandar" hace un solo PUT a la variante del decant, y si falla lo
+  escrito queda para reintentar. `—` sin vincular, `?` no se sabe, `∞` sin
+  llevar la cuenta (no editable). Filtro "N sin stock": solo los que están en 0
+  y se sabe.
+  - **No mueve el stock del perfume**: al abrir un frasco para decants, Franco
+    corrige el Total en el catálogo (decisión suya). Tampoco baja las cajas de
+    descubrimiento que llevan ese decant.
 - **Tiendanube tiene dos modos: Frascos | Decants** (pedido de Franco: más
   práctico que mezclarlos), recordado en `localStorage` (`kukune:modo-tn`).
   Buscador, filtros, Aplicar a todos y Actualizar precios trabajan **solo sobre
@@ -2476,8 +2488,8 @@ veces por probar encima.
   `npm run dev` regenera el CSS.
 
 ## Ideas pendientes (no implementadas)
-- **Decants: lo que quedó afuera a propósito.** Stock (ml disponibles de un
-  frasco abierto: Franco eligió no llevarlo por ahora), decants en el PDF de
+- **Decants: lo que quedó afuera a propósito.** Los ml disponibles
+  de un frasco abierto (Franco eligió un número por decant, a mano), decants en el PDF de
   precios y en Mercado Libre.
 - **Ventas directas.** Es la pieza que cierra el hueco del stock: hoy una venta
   en mano no descuenta nada. Diseño hablado con Franco, no empezado:
