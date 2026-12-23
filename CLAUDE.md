@@ -207,6 +207,18 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   con lo que hay, y **no se mueve al mover unidades entre lugares** —pasar un
   frasco del cajón a ML no cambia cuántos tenés—, así que sirve de control. Con
   un canal en infinito sigue sin existir; mientras falte leer un canal, `?`.
+- **El total se edita con doble clic** (`CampoProtegido`, pedido de Franco):
+  ponés 5 con 3 publicados y "Sin publicar" queda en 2. Es
+  `baseDesdeTotal()` en `src/stock.js` (probada desde Node), una cuenta de una
+  sola vez: **se sigue guardando la base, nunca el total**, y a los canales no
+  se les escribe nada. Con un canal en `?` o `∞` no se puede editar. Un total
+  menor a lo publicado no se guarda y la celda lo dice ("mínimo 3: …").
+  Usa la opción `alSalir` de `CampoProtegido`: escribe **una vez**, con Enter o
+  al salir, y no en cada tecla — tipeando "12", el "1" intermedio despejaría una
+  base negativa.
+- **"Sin publicar" es de solo lectura** (pedido de Franco): el stock a mano se
+  carga y se corrige únicamente por el Total. Consecuencia: mientras un canal
+  esté en `?` o `∞`, ese perfume no tiene dónde corregirse a mano.
 - **Los +/− de En ML y En TN no escriben en el canal: juntan y recién el tilde
   manda** (elegido por Franco sobre "escribe en cada clic"). Subir dos unidades
   es **un solo PUT** con el número final en vez de dos —verificado contra el ML
@@ -237,7 +249,7 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   (verificado por md5 entrando a las cuatro pantallas). Sin `stock` la celda
   muestra `—`, no 0.
 - **Lo único que mueve la base**: cerrar un pedido, asignarle stock a un canal
-  desde la app, y la edición a mano de la celda. Que ML o Tiendanube bajen solos
+  desde la app, y la edición a mano del total, que la despeja. Que ML o Tiendanube bajen solos
   **no la toca**: esas unidades se vendieron y desaparecen del total por sí
   mismas.
 - **Cerrar un pedido suma sus unidades**, que es cuando la mercadería llegó. La
@@ -262,7 +274,7 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   falla, la base no se toca. Puede quedar negativa —asignaste unidades que nunca
   registraste—; se avisa, no se traba.
 - **Hueco conocido y a propósito**: una venta en mano no descuenta nada hasta que
-  existan las ventas directas. Mientras tanto se corrige editando la celda.
+  existan las ventas directas. Mientras tanto se corrige editando el total.
 - **"En depósito, a costo"** (pedido de Franco): caja arriba del catálogo con
   Σ total en mano × `costo` de hoy (`valorDelStock` en `src/stock.js`, probada
   desde Node). Es costo de **reposición**, no lo que se pagó. Lo que no sabe lo

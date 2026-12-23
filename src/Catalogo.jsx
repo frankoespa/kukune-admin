@@ -9,7 +9,7 @@ import { SelectorRedondeo } from "./TiendaNube";
 import { NumberCell } from "./NumberCell";
 import { CampoProtegido } from "./CampoProtegido";
 import { pctSinMiles as pctCorto } from "./numeros";
-import { estaSinStock, stockPorPerfume, totalEnMano, valorDelStock } from "./stock";
+import { baseDesdeTotal, estaSinStock, stockPorPerfume, totalEnMano, valorDelStock } from "./stock";
 import { ordenar, siguienteOrden } from "./orden";
 import { ColumnaOrdenable } from "./ColumnaOrdenable";
 import { ALTO_TABLA, anchoDeColumnas } from "./tabla";
@@ -39,8 +39,8 @@ const COLUMNAS_CATALOGO =
     // Precio y Margen pegados: son un par que se maneja junto, igual que en la
     // tabla del pedido. Con envío y Ganancia salen de ellos.
     "104px 88px 96px 100px",
-    // Stock: la base (sin publicar, editable), lo que hay en cada canal (en
-    // vivo, con +/− para mover unidades) y el total en mano. Va acá y no al lado
+    // Stock: la base (sin publicar, solo lectura), lo que hay en cada canal (en
+    // vivo, con +/− para mover unidades) y el total en mano (doble clic). Va acá y no al lado
     // del Costo porque Costo sale de `Precios` junto con las cuatro de venta
     // directa. Pegado a Usos, que dice lo mismo desde otro lado: dónde está
     // este perfume.
@@ -688,7 +688,7 @@ export default function Catalogo({
           <button
             onClick={() => setSoloSinStock((v) => !v)}
             aria-pressed={soloSinStock}
-            title="No tienen unidades en ninguna parte: cero sin publicar y cero en los canales. Uno con unidades en ML o Tiendanube no entra acá, aunque todavía no le hayas cargado la base — que falte cargarla se ve en la fila, que muestra un guión. Las unidades entran solas al cerrar un pedido; el stock inicial se carga a mano."
+            title="No tienen unidades en ninguna parte: cero sin publicar y cero en los canales. Uno con unidades en ML o Tiendanube no entra acá, aunque todavía no le hayas cargado la base — que falte cargarla se ve en la fila, que muestra un guión. Las unidades entran solas al cerrar un pedido; el stock inicial se carga con doble clic en el total."
             className="k-col rounded-[3px] border px-3 py-[7px] transition"
             style={{
               borderColor: soloSinStock ? "var(--tinta)" : "var(--linea)",
@@ -806,7 +806,9 @@ export default function Catalogo({
         <p className="mb-2 text-[12px] leading-relaxed" style={{ color: "var(--humo)" }}>
           <span style={{ color: "var(--tinta)" }}>Sin publicar</span> son los frascos que no están en
           ninguna publicación: el total en mano es sin publicar + en ML + en TN, así que lo que ya
-          está publicado no va acá. Las dos columnas de los canales se leen en vivo y no se guardan —
+          está publicado no va acá. No se escribe: para cargar o corregir el stock, hacele doble clic
+          al <span style={{ color: "var(--tinta)" }}>Total</span> y lo que no esté publicado queda
+          solo en sin publicar. Las dos columnas de los canales se leen en vivo y no se guardan —
           un <span className="k-num">?</span> quiere decir que no se sabe, nunca cero.
         </p>
       )}
@@ -1243,7 +1245,11 @@ function CeldaDeCanal({ valor, fondo, nombre, vinculado, pendiente, estado, paus
 
    El total era un `title` y pasó a columna a pedido de Franco: con los +/− al
    lado, es el número contra el que se comprueba que lo repartido cierre con lo
-   que hay. Sigue sin existir con un canal en infinito. */
+   que hay. Sigue sin existir con un canal en infinito.
+
+   El total también se escribe, con doble clic: despeja la base
+   (`baseDesdeTotal`) y es lo único que se guarda. Con un canal en "?" o "∞" no
+   hay con qué despejar, así que ahí no se edita. */
 function CeldasDeStock({ perfume, enCanales, onCambiar, onMoverCanal }) {
   const base = Number(perfume.stock) || 0;
   const cargado = perfume.stock != null && perfume.stock !== "";
@@ -1254,6 +1260,19 @@ function CeldasDeStock({ perfume, enCanales, onCambiar, onMoverCanal }) {
      Es estado de pantalla: se pierde al recargar y no toca ningún archivo. */
   const [pendiente, setPendiente] = useState({});
   const [estado, setEstado] = useState({});
+  const [errorTotal, setErrorTotal] = useState(null);
+  // El aviso es sobre algo que no se guardó: se va solo.
+  useEffect(() => {
+    if (!errorTotal) return;
+    const t = setTimeout(() => setErrorTotal(null), 8000);
+    return () => clearTimeout(t);
+  }, [errorTotal]);
+
+  const cambiarTotal = (nuevo) => {
+    const r = baseDesdeTotal(nuevo, ml, tn);
+    setErrorTotal(r.error ?? null);
+    if (!r.error) onCambiar(perfume.id, { stock: r.base });
+  };
 
   const mover = (canal, valor, delta) =>
     setPendiente((p) => ({ ...p, [canal]: Math.max(0, (p[canal] ?? valor) + delta) }));
@@ -1282,19 +1301,20 @@ function CeldasDeStock({ perfume, enCanales, onCambiar, onMoverCanal }) {
   return (
     <>
       <div
-        className="px-1.5"
+        className="px-2 text-right"
         style={{ background: "var(--zona-stock)" }}
         title={
           cargado
-            ? "Los frascos que no están en ninguna publicación. Se edita a mano; las unidades entran solas al cerrar un pedido y salen al asignarlas a un canal."
-            : "Todavía no se cargó. Escribí cuántos frascos tenés que no estén publicados en ningún canal."
+            ? "Los frascos que no están en ninguna publicación. No se edita acá: se ajusta al cambiar el total, al cerrar un pedido y al asignarle unidades a un canal."
+            : "Todavía no se cargó. Hacele doble clic al total y poné cuántos frascos tenés."
         }
       >
-        <NumberCell
-          value={base}
-          onChange={(v) => onCambiar(perfume.id, { stock: v })}
-          className={cargado ? "" : "opacity-60"}
-        />
+        <span
+          className="k-num text-[13px]"
+          style={{ color: cargado ? "var(--tinta)" : "var(--humo-claro)" }}
+        >
+          {cargado ? base : "—"}
+        </span>
       </div>
       <CeldaDeCanal
         {...comun("ml", ml)}
@@ -1304,22 +1324,34 @@ function CeldasDeStock({ perfume, enCanales, onCambiar, onMoverCanal }) {
       />
       <CeldaDeCanal {...comun("tn", tn)} fondo="var(--zona-tn)" vinculado={!!perfume.publicacionTN} />
       <div
-        className="px-2 text-right"
+        className={infinito || parcial ? "px-2 text-right" : "px-0.5"}
         style={{ background: "var(--zona-stock)" }}
         title={
           infinito
             ? "No hay total posible: un canal no lleva la cuenta del stock."
             : parcial
               ? "Falta leer algún canal, así que todavía no se puede sumar el total."
-              : `${total} en mano: ${base} sin publicar + ${ml} en Mercado Libre + ${tn} en Tiendanube.`
+              : undefined
         }
       >
-        <span
-          className="k-num text-[12px]"
-          style={{ color: infinito || parcial ? "var(--humo-claro)" : "var(--tinta)" }}
-        >
-          {infinito ? "∞" : parcial ? "?" : total}
-        </span>
+        {infinito || parcial ? (
+          <span className="k-num text-[12px]" style={{ color: "var(--humo-claro)" }}>
+            {infinito ? "∞" : "?"}
+          </span>
+        ) : (
+          <CampoProtegido
+            valor={total}
+            onCambiar={cambiarTotal}
+            alSalir
+            etiqueta={`el total en mano de ${perfume.nombre}`}
+            detalle={`${total} en mano: ${base} sin publicar + ${ml} en Mercado Libre + ${tn} en Tiendanube. Al cambiarlo se ajusta lo sin publicar.`}
+          />
+        )}
+        {errorTotal && (
+          <div className="px-1 text-right text-[10.5px] leading-tight" style={{ color: "var(--oxido)" }}>
+            {errorTotal}
+          </div>
+        )}
       </div>
     </>
   );

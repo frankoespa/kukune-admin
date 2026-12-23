@@ -24,7 +24,7 @@
    Lo único que mueve la base:
      1. cerrar un pedido (las unidades que le pediste al proveedor llegaron),
      2. asignarle stock a un canal desde la app (sale de la base),
-     3. a mano, en la celda.
+     3. a mano, escribiendo el total (se despeja la base).
 
    Que ML o Tiendanube bajen solos NO toca la base: esas unidades se vendieron y
    desaparecen del total por sí mismas.
@@ -158,6 +158,21 @@ export function totalEnMano(base, enML, enTN) {
   if (enML === "inf" || enTN === "inf") return { total: null, parcial: false, infinito: true };
   if (enML == null || enTN == null) return { total: b, parcial: true, infinito: false };
   return { total: b + num(enML) + num(enTN), parcial: false, infinito: false };
+}
+
+/* La inversa de `totalEnMano`: escribiste cuántos frascos tenés en total y lo
+   que no está publicado queda sin publicar. Es una cuenta de una sola vez, al
+   escribir: lo que se guarda sigue siendo la base, nunca el total.
+
+   -> { base } o { error }. No se despeja nada si un canal no se sabe o no lleva
+   la cuenta, ni si el total es menor a lo publicado: daría una base negativa, y
+   bajar lo publicado se hace en el canal, no de rebote desde acá. */
+export function baseDesdeTotal(total, enML, enTN) {
+  if ([enML, enTN].some((u) => u == null || u === "inf")) return { error: "no se sabe lo publicado" };
+  const publicadas = num(enML) + num(enTN);
+  const base = Math.trunc(num(total)) - publicadas;
+  if (base < 0) return { error: `mínimo ${publicadas}: hay ${publicadas} en ML y TN` };
+  return { base };
 }
 
 /* Cuántas unidades tiene cada perfume en cada canal, leído en vivo.

@@ -362,7 +362,7 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
           : delta !== 0
           ? ` En el catálogo, el stock sin publicar de "${perfume.nombre}" ${delta > 0 ? "baja" : "sube"} ${Math.abs(delta)}.`
           : infinito
-            ? " Venía sin llevar la cuenta, así que el stock sin publicar del catálogo no cambia: ajustalo a mano."
+            ? " Venía sin llevar la cuenta, así que el stock sin publicar del catálogo no cambia: si hace falta, corregí el total."
             : ""),
       etiquetaOk: "Cambiar stock",
       onAceptar: async () => {
