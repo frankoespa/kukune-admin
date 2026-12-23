@@ -291,6 +291,9 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   con un `Decants.jsx`, como `clienteML.js` con `MercadoLibre.jsx`.
 - **La medida del frasco vive en `perfume.ml`, no en el nombre** (pedido de
   Franco). Columna "ml" en el catálogo, al lado del costo, y filtro "N sin ml".
+  Con el filtro puesto, la fila que se completa **se queda** hasta apagarlo
+  (`pegadosMl`; igual "sin stock" con `pegadosStock`): si no, la primera tecla
+  la sacaba de la lista, el campo perdía el foco y quedaba "1".
   Los nombres viejos traían "100ml": el botón **"Pasar la medida del nombre a
   ml (N)"** (`pasesDeMedida` / `separarMedida`) la muda con un `Dialogo` que
   muestra la lista entera, y desaparece cuando no queda ninguno. Los que ya

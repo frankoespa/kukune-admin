@@ -456,10 +456,36 @@ export default function Catalogo({
      se congelan: son para revisar, no para escribir. */
   const alfabetico = useRef({ clave: null, dir: null, ids: [] });
 
+  /* Los filtros "sin ml" y "sin stock" se arreglan escribiendo en la misma
+     fila que filtran: con la primera tecla el perfume deja de cumplir, la fila
+     se desmonta, el campo pierde el foco y queda un "1" a medio escribir.
+     Por eso el que entró al filtro **se queda** mientras el filtro siga puesto;
+     se va recién al apagarlo y volver a prenderlo. El contador sí baja en vivo. */
+  const pegadosMl = useRef(new Set());
+  const pegadosStock = useRef(new Set());
+  const alternarSinMl = () => {
+    pegadosMl.current = new Set();
+    setSoloSinMl((v) => !v);
+  };
+  const alternarSinStock = () => {
+    pegadosStock.current = new Set();
+    setSoloSinStock((v) => !v);
+  };
+
   const visibles = useMemo(() => {
     const conFiltro = soloFueraDeBanda ? perfumes.filter((p) => fueraDeBanda.has(p.id)) : perfumes;
-    const conStock = soloSinStock ? conFiltro.filter((p) => sinStock.has(p.id)) : conFiltro;
-    const conMl = soloSinMl ? conStock.filter((p) => !(Number(p.ml) > 0)) : conStock;
+    const conStock = soloSinStock
+      ? conFiltro.filter((p) => {
+          if (sinStock.has(p.id)) pegadosStock.current.add(p.id);
+          return pegadosStock.current.has(p.id);
+        })
+      : conFiltro;
+    const conMl = soloSinMl
+      ? conStock.filter((p) => {
+          if (!(Number(p.ml) > 0)) pegadosMl.current.add(p.id);
+          return pegadosMl.current.has(p.id);
+        })
+      : conStock;
     const base = soloSinFoto ? conMl.filter((p) => !p.foto) : conMl;
     const filtrados = buscarPerfumes(base, consulta);
 
@@ -686,7 +712,7 @@ export default function Catalogo({
             van a ser todos. */}
         {(sinStock.size > 0 || soloSinStock) && (
           <button
-            onClick={() => setSoloSinStock((v) => !v)}
+            onClick={alternarSinStock}
             aria-pressed={soloSinStock}
             title="No tienen unidades en ninguna parte: cero sin publicar y cero en los canales. Uno con unidades en ML o Tiendanube no entra acá, aunque todavía no le hayas cargado la base — que falte cargarla se ve en la fila, que muestra un guión. Las unidades entran solas al cerrar un pedido; el stock inicial se carga con doble clic en el total."
             className="k-col rounded-[3px] border px-3 py-[7px] transition"
@@ -705,7 +731,7 @@ export default function Catalogo({
             es un error. */}
         {(sinMl > 0 || soloSinMl) && (
           <button
-            onClick={() => setSoloSinMl((v) => !v)}
+            onClick={alternarSinMl}
             aria-pressed={soloSinMl}
             title="No tienen cargados los ml del frasco: sus decants no tienen costo hasta que los cargues."
             className="k-col rounded-[3px] border px-3 py-[7px] transition"
