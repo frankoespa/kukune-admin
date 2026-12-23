@@ -45,6 +45,10 @@ export const enviarCodigoTN = (pegado) => pedir("/autorizar/codigo", { method: "
 /* -> [{ id, nombre, publicado, imagen, variantes: [{ id, precio, promocional, stock, sku, valores }] }] */
 export const leerProductosTN = async () => (await pedir("/productos")).productos;
 
+/* Las órdenes del período (AAAA-MM-DD, hora de Argentina), sin datos del comprador.
+   -> { ordenes, truncado } */
+export const leerVentasTN = (desde, hasta) => pedir(`/ventas?desde=${desde}&hasta=${hasta}`);
+
 /* ESCRIBE EN TIENDANUBE. Solo después de una confirmación. */
 export const actualizarVarianteTN = (productId, variantId, cambios) =>
   pedir(`/variantes/${productId}/${variantId}`, { method: "PUT", body: JSON.stringify(cambios) });

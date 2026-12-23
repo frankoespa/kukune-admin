@@ -25,6 +25,7 @@ import { crearPublicador } from "./ml-publicar.js";
    · GET  /api/ml/publicaciones          todas las publicaciones del vendedor
    · PUT  /api/ml/publicaciones/<MLA…>   {price?, available_quantity?}
    · GET  /api/ml/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+   · GET  /api/ml/pagos?ids=1,2             cobros de Mercado Pago (los usan las ventas de Tiendanube)
                                          órdenes del período + lo que cobró ML
                                          por cada envío + impuestos de cada
                                          pago (Mercado Pago). Solo lectura.
@@ -849,6 +850,16 @@ export default function pluginML() {
           return responder(res, await referenciasDeItems(ids, catalogo));
         }
 
+        /* Los cobros de Mercado Pago por id, para saber qué se descontó de verdad
+           en una venta de Tiendanube pagada por ahí. Solo lectura. El que MP no
+           devuelve queda con `error` y la venta usa la comisión calculada. */
+        if (req.method === "GET" && ruta === "/pagos") {
+          const ids = [...new Set((new URL(req.url, "http://x").searchParams.get("ids") ?? "").split(",").filter(Boolean))];
+          if (ids.some((id) => !/^\d+$/.test(id))) throw new ErrorML(400, "Id de pago inválido");
+          if (ids.length > TOPE_PROMOS) throw new ErrorML(400, "Demasiados pagos por pedido");
+          return responder(res, { pagos: await deAPocos(ids, async (id) => resumirPago(await ml(`${API_MP}/v1/payments/${id}`))) });
+        }
+
         if (req.method === "GET" && ruta === "/ventas") {
           const q = new URL(req.url, "http://x").searchParams;
           const desde = q.get("desde") ?? "";
@@ -1050,5 +1061,10 @@ const resumirPago = (p) => {
       monto: (Number(c.amounts?.original) || 0) - (Number(c.amounts?.refunded) || 0),
     }))
     .filter((c) => c.monto !== 0);
-  return { impuestos, neto: Number(p.transaction_details?.net_received_amount) || null };
+  return {
+    impuestos,
+    neto: Number(p.transaction_details?.net_received_amount) || null,
+    cobrado: Number(p.transaction_amount) || 0,
+    devuelto: Number(p.transaction_amount_refunded) || 0,
+  };
 };

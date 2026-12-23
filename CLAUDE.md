@@ -1699,6 +1699,70 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   sacarla, `promotional_price: null` y `[5]`. Con la tienda real, la primera
   la manda Franco.
 
+## Ventas de Tiendanube
+- Sección **Ventas** de la pestaña Tiendanube (selector Precios | Ventas; en
+  Ventas no hay modos: van frascos, decants y cajas juntos). **Solo lectura en la
+  tienda.** Piezas: `GET /api/tn/ventas?desde&hasta` y `resumirOrdenTN()` en
+  `vite-plugin-tn.js`, `gananciasDeVentasTN()` en `src/gananciasTN.js` (pura,
+  probada desde Node), `src/VentasTN.jsx`, y `src/piezasVentas.jsx` con lo que
+  comparte con `VentasML.jsx` (período, encabezado, celdas).
+  `gananciasTN.js` **no se puede llamar `ventasTN.js`** (Windows).
+- **Necesita el permiso de leer órdenes ("Orders", `read_orders`)** en Datos
+  básicos de la app y "Volver a conectar". Sin él, 403 y la sección lo dice.
+- **Los datos del comprador no salen del server**: `resumirOrdenTN` arma la orden
+  campo por campo. No agregarlos sin necesidad.
+- **La orden no trae la comisión cobrada**, así que hay dos caminos y cada fila
+  dice cuál:
+  - **calculada**: `total` (envío incluido) × `comisionRealTN` de la forma de pago.
+    A qué forma corresponde cada combinación (pasarela + medio + cuotas,
+    `claveDePago`) **lo elige Franco** y queda en
+    `ajustes.tiendaNube.formasDeOrden`; nunca se adivina. Sin asignar, la ganancia
+    es "?". **Va con la tasa del día de la venta, no la de hoy**
+    (pedido de Franco), ver abajo.
+  - **real**, solo Mercado Pago: `GET /api/ml/pagos?ids=` con el `gateway_id` de la
+    orden y la conexión de ML. Se usa si el importe coincide con la orden y no hay
+    devoluciones. Go Cuotas no tiene cómo leerse: siempre calculada.
+- **Historial de tasas** (`src/historialTasas.js`, pura, probada desde Node): cada
+  forma guarda `tasasAnteriores: [{hasta, comision, costoTN, percepcion,
+  retencion}]`; la de hoy es la forma misma y sin la clave rige siempre la de hoy
+  (sin migración, abrir no escribe). Son valores **efectivos**, con la percepción y
+  la Comisión TN generales ya resueltas, así que cambiar un general también deja
+  historia. Se anota solo en `cambiarAjustesTN` (`conHistorialDeTasas`, con la
+  ventana de tecleo de `historialCostos`): **todo camino nuevo que cambie una tasa
+  tiene que pasar por ahí**. Las anteriores a que existiera se cargan en Ventas con
+  "Antes era otra" (hasta qué día y qué comisión). **Los precios no lo miran**:
+  salen siempre de la tasa de hoy. Dato real: 6 cuotas al 24,49% en la #104
+  (19/11/2026), después 17,74%.
+- Ingreso = `total` − envío del cliente (`total − (subtotal − discount)`), repartido
+  por precio × cantidad. Envío = `merchant_cost` − lo que puso el cliente, nunca
+  negativo; retiro = 0. **Sin dato va "?"**, no el supuesto de `envioGratis`, y la
+  ganancia se cuenta sin él. El listado puede traer el envío a medias: a esas
+  órdenes se les pide el detalle de a una (tope de 2 pedidos/s).
+- Costo: el del día de la venta (`costoEnFecha`). En decants y cajas el perfume va
+  al costo de ese día y el frasquito y la caja al de hoy: siempre "~".
+- Cuentan pagadas y con reintegro parcial. Canceladas, devueltas, sin pagar y las
+  de `storefront: "meli"` (ya están en ML) se cuentan aparte.
+- Filtro "N con datos que faltan": sin costo, sin forma o sin envío.
+- Probado en la copia con tienda falsa (varias páginas, 403, carrito mixto, md5 de
+  `perfumes.json` igual al entrar). La cuenta reproduce la comisión del Afnan de
+  $148.000 ($6.405) y los $4.711 del Mayar con el cobro real. **Contrastado con
+  las 12 órdenes reales** (23/12/2026): `gateway_id` es el id del pago de MP y su
+  neto ya trae descontado el 2% de Tiendanube; `merchant_cost` es el costo total
+  del envío (la #109 trae justo lo que pagó el cliente). `type: "pickup"` es
+  también el retiro en **sucursal del correo** (#104 y #111, con envío pagado por el
+  cliente), no solo en mano. Un pago `voided` nunca entró: va con las sin pagar.
+  **Go Cuotas, contra su liquidación** (#108, 05/12/2026, $95.200, 4 cuotas):
+  comisión $9.424,80 = **9,90%** + IVA 21% $1.979,21, **sin percepción** de IIBB;
+  acredita $83.795,99. El 2% de Tiendanube no figura ahí: va aparte (`costoTN`).
+  La tasa depende de **en cuántos días hábiles se cobra** (22, 25, 34, 45 o 65; hoy
+  22 = 9,9% + IVA), se elige en el panel de Go Cuotas y **un cambio vale solo para
+  ventas futuras**, igual que `tasasAnteriores`. Que la orden de Tiendanube diga 1
+  cuota aunque fueron 4 no importa: esa pantalla no pide las cuotas.
+  El 2% de Tiendanube sobre Go Cuotas sigue **sin ver cobrado**: no figura en la
+  orden ni en la liquidación; falta mirarlo en la factura de Tiendanube.
+  **Falta** qué trae `merchant_cost` en un retiro en sucursal con envío gratis (hoy
+  se toma 0).
+
 ## Conexión con Mercado Libre
 - Pestaña **Mercado Libre** (`vista === "mercadolibre"`). Además de los precios
   por plan, vincula cada plan con su publicación real y le manda precio y stock.
@@ -2520,6 +2584,15 @@ veces por probar encima.
   `src/VentasDirectas.jsx` con el molde de `VentasML.jsx`, en el catálogo con un
   selector Catálogo | Ventas directas. Si las cuentas salen a un módulo puro,
   **no puede llamarse `ventasDirectas.js`** (choca con el `.jsx` en Windows).
+- **Lo que quedó del estudio de Escalafy** (diciembre de 2026; tablero que suma
+  ventas y anuncios de varios canales y resta costos). Franco eligió empezar por
+  Ventas de Tiendanube. Lo que sigue, sin empezar:
+  - **Resumen** de ML + Tiendanube: ganancia del mes contra el anterior, ranking
+    por perfume y días de stock al ritmo de los últimos 30 días.
+  - **Publicidad y costos fijos**: Franco paga anuncios en Meta. Empezar por el
+    total mensual restado de la ganancia; por campaña exige saber qué anuncio trajo
+    cada venta. Costos fijos: monotributo, packaging.
+  - No copiar su Pixel ni los emails: necesitan un servidor público.
 - **Clientes, con Tiendanube como base.** La app no guardaría lista propia: se
   leen de la tienda y al cargar uno nuevo se crea allá. Verificado en la doc
   (`tiendanube.dev/es-AR/api/resources/2025-03/customer`): existen

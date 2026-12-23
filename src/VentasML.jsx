@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { urlFoto } from "./almacenamiento";
 import { pctSinMiles as pctCorto } from "./numeros";
-import { ConVistaPrevia, pesos } from "./Catalogo";
+import { pesos } from "./Catalogo";
 import { leerVentasML, nombreDePlan } from "./clienteML";
 import { gananciasDeVentas, nombreDeImpuesto } from "./gananciasML";
+import { BarraPeriodo, Cifra, CifraTotal, colorGanancia, Encabezado, fechaCorta, fechaLarga, FotoChica, rangoDe } from "./piezasVentas";
 
 /* ============================================================
    Ventas de Mercado Libre y lo que dejaron. SOLO LECTURA: trae órdenes y
@@ -15,58 +14,12 @@ import { gananciasDeVentas, nombreDeImpuesto } from "./gananciasML";
    costo de cada venta es el que regía cuando se vendió (`historialCostos`).
    ============================================================ */
 
-const ZONA = "America/Argentina/Buenos_Aires";
-
-// AAAA-MM-DD en hora de Argentina (en-CA formatea justo así).
-const diaAR = (d) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: ZONA, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-
-const fechaCorta = (iso) =>
-  iso
-    ? new Intl.DateTimeFormat("es-AR", {
-        timeZone: ZONA,
-        day: "2-digit",
-        month: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(new Date(iso))
-    : "—";
-
-const fechaLarga = (iso) =>
-  new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, dateStyle: "short", timeStyle: "short" }).format(
-    new Date(iso)
-  );
-
-function rangoDe(atajo) {
-  const hoy = diaAR(new Date());
-  const [a, m] = hoy.split("-").map(Number);
-  const dd = (n) => String(n).padStart(2, "0");
-  if (atajo === "mes") return { desde: `${a}-${dd(m)}-01`, hasta: hoy };
-  if (atajo === "mesPasado") {
-    const am = m === 1 ? a - 1 : a;
-    const mm = m === 1 ? 12 : m - 1;
-    const ultimo = new Date(Date.UTC(am, mm, 0)).getUTCDate();
-    return { desde: `${am}-${dd(mm)}-01`, hasta: `${am}-${dd(mm)}-${dd(ultimo)}` };
-  }
-  return { desde: diaAR(new Date(Date.now() - 29 * 864e5)), hasta: hoy };
-}
-
-const ATAJOS = [
-  ["mes", "Este mes"],
-  ["mesPasado", "Mes pasado"],
-  ["30", "Últimos 30 días"],
-];
-
 // fecha · foto · perfume · plan · cant · ingreso · comisión · envío · impuestos · costo · ganancia · margen
 const COLUMNAS_VINCULADAS = "104px 52px minmax(180px,1fr) 84px 52px 104px 96px 88px 92px 104px 104px 72px";
 // fecha · publicación · MLA · cant · ingreso · comisión · envío · impuestos · te queda
 const COLUMNAS_SUELTAS = "104px minmax(240px,1fr) 128px 52px 104px 96px 88px 92px 104px";
 
-const colorGanancia = (g) => (g == null ? "var(--humo-claro)" : g >= 0 ? "var(--verde)" : "var(--oxido)");
-
 export default function VentasML({ perfumes, cuenta }) {
-  const [rango, setRango] = useState(() => rangoDe("mes"));
   const [datos, setDatos] = useState(null); // { ordenes, envios, total, truncado }
   const [trayendo, setTrayendo] = useState(false);
   const [error, setError] = useState("");
@@ -94,9 +47,6 @@ export default function VentasML({ perfumes, cuenta }) {
     [datos, perfumes]
   );
 
-  const boton =
-    "k-col flex items-center gap-1.5 whitespace-nowrap rounded-[3px] border px-3 py-[7px] transition disabled:cursor-not-allowed disabled:opacity-40";
-
   if (!conectado)
     return (
       <p className="py-12 text-center text-[13px]" style={{ color: "var(--humo-claro)" }}>
@@ -106,49 +56,7 @@ export default function VentasML({ perfumes, cuenta }) {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        {[
-          ["desde", "Desde"],
-          ["hasta", "Hasta"],
-        ].map(([campo, rotulo]) => (
-          <label key={campo} className="block">
-            <span className="k-col mb-1 block" style={{ color: "var(--humo)" }}>
-              {rotulo}
-            </span>
-            <input
-              type="date"
-              value={rango[campo]}
-              onChange={(e) => setRango((x) => ({ ...x, [campo]: e.target.value }))}
-              className="k-num rounded-[3px] border px-2 py-1 text-[12.5px]"
-              style={{ background: "var(--papel)", borderColor: "var(--linea)", color: "var(--tinta)" }}
-            />
-          </label>
-        ))}
-        <div className="flex items-center gap-1.5">
-          {ATAJOS.map(([id, texto]) => (
-            <button
-              key={id}
-              onClick={() => {
-                const nuevo = rangoDe(id);
-                setRango(nuevo);
-                traer(nuevo);
-              }}
-              className={boton}
-              style={{ borderColor: "var(--linea)", color: "var(--humo)" }}
-            >
-              {texto}
-            </button>
-          ))}
-        </div>
-        <button
-          onClick={() => traer(rango)}
-          disabled={trayendo || !rango.desde || !rango.hasta}
-          className={boton}
-          style={{ borderColor: "var(--tinta)", color: "var(--tinta)" }}
-        >
-          <RefreshCw size={14} className={trayendo ? "animate-spin" : ""} /> Traer
-        </button>
-      </div>
+      <BarraPeriodo onTraer={traer} trayendo={trayendo} />
 
       {error && (
         <p className="mb-4 text-[12.5px]" style={{ color: "var(--oxido)" }}>
@@ -173,16 +81,7 @@ export default function VentasML({ perfumes, cuenta }) {
 
 function Totales({ r, truncado, total }) {
   const t = r.totales;
-  const cifra = (rotulo, valor, { color, titulo } = {}) => (
-    <div className="px-3 py-2" title={titulo}>
-      <span className="k-col mb-0.5 block" style={{ color: "var(--humo)" }}>
-        {rotulo}
-      </span>
-      <span className="k-num text-[15px] font-semibold" style={{ color: color ?? "var(--tinta)" }}>
-        {valor}
-      </span>
-    </div>
-  );
+  const cifra = (rotulo, valor, extra) => <CifraTotal rotulo={rotulo} valor={valor} {...extra} />;
 
   const notas = [
     truncado && `Se muestran las ${t.ventas} más recientes de ${total}: achicá el período para ver todas.`,
@@ -233,29 +132,6 @@ function Totales({ r, truncado, total }) {
     </div>
   );
 }
-
-function Encabezado({ columnas, titulos }) {
-  return (
-    <div
-      className="sticky top-0 z-[5] grid items-center border border-transparent pb-1.5 pt-1"
-      style={{ gridTemplateColumns: columnas, background: "var(--vidrio)" }}
-    >
-      {titulos.map(([texto, alineado], i) => (
-        <span key={i} className={`k-col px-2 py-1.5 ${alineado ?? "text-right"}`} style={{ color: "var(--humo)" }}>
-          {texto}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-const Cifra = ({ children, color, titulo, fuerte }) => (
-  <div className="px-2 text-right" title={titulo}>
-    <span className={`k-num text-[13px] ${fuerte ? "font-semibold" : ""}`} style={{ color: color ?? "var(--humo)" }}>
-      {children}
-    </span>
-  </div>
-);
 
 const avisosDeFila = (f) =>
   [
@@ -348,22 +224,7 @@ function TablaVinculadas({ filas }) {
               style={{ gridTemplateColumns: COLUMNAS_VINCULADAS, borderColor: "var(--linea)", background: "var(--zona-ml)" }}
             >
               <Fecha f={f} />
-              <div className="px-1.5">
-                <ConVistaPrevia archivo={f.foto} nombre={f.nombre}>
-                  <div
-                    className="h-[40px] w-[40px] overflow-hidden rounded-[3px] border"
-                    style={{
-                      borderColor: "var(--linea)",
-                      borderStyle: f.foto ? "solid" : "dashed",
-                      background: "var(--papel)",
-                    }}
-                  >
-                    {f.foto && (
-                      <img src={urlFoto(f.foto)} alt={`Foto de ${f.nombre}`} className="h-full w-full object-cover" />
-                    )}
-                  </div>
-                </ConVistaPrevia>
-              </div>
+              <FotoChica foto={f.foto} nombre={f.nombre} />
               <span className="truncate px-2 text-[13px]" style={{ color: "var(--tinta)" }} title={`${f.nombre} · ${f.titulo} (${f.itemId})`}>
                 {f.nombre}
               </span>

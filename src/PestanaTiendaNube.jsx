@@ -18,6 +18,8 @@ import AplicarATodos from "./AplicarATodos";
 import EnvioGratisTN from "./EnvioGratisTN";
 import SimuladorCarrito from "./SimuladorCarrito";
 import { zonaEnvioTN } from "./umbralEnvioTN";
+import VentasTN from "./VentasTN";
+import { conHistorialDeTasas } from "./historialTasas";
 
 /* ============================================================
    Tiendanube en su propia pestaña.
@@ -58,6 +60,8 @@ const leerModo = () => {
 };
 
 export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesTodos, onAjustes, onCambiar, onSoltarMargenTN, onFijarObjetivoTN, onStockBase, onConfirmar }) {
+  const [seccion, setSeccion] = useState("precios"); // precios | ventas
+  const enVentas = seccion === "ventas";
   const [modo, setModoEstado] = useState(leerModo);
   const setModo = (m) => {
     setModoEstado(m);
@@ -95,7 +99,9 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
     () => (conRedondeoDecant ? { ...ajustesTodos, tiendaNube: ajustesTNDeDecants(ajustesTodos) } : ajustesTodos),
     [conRedondeoDecant, ajustesTodos]
   );
-  const cambiarAjustesTN = (tn) => {
+  const cambiarAjustesTN = (nuevos) => {
+    // Si cambió una tasa, la que había queda anotada: las ventas viejas usan esa.
+    const tn = conHistorialDeTasas(ajustesTodos.tiendaNube, nuevos);
     if (!conRedondeoDecant) return onAjustes({ tiendaNube: tn });
     const { redondeo, ...resto } = tn;
     onAjustes({
@@ -451,14 +457,19 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
         <div>
           <h2 className="k-rotulo mb-1">Tiendanube</h2>
           <p className="text-[12.5px]" style={{ color: "var(--humo)" }}>
-            {enCajas
+            {enVentas
+              ? "Lo vendido en la tienda (frascos, decants y cajas) y lo que dejó, con el costo de cada producto cuando se vendió. No cambia nada en la tienda."
+              : enCajas
               ? "Las cajas de descubrimiento, cada una un producto propio. Se arman (perfumes, costos) y se crean en la tienda desde la pestaña Cajas."
               : enDecants
               ? "Los decants, cada uno con su precio. Cada uno se crea como producto propio en la tienda (o, si preferís, como variante del frasco). El tipo, el costo y la venta directa se arman en la pestaña Decants."
               : "Un solo precio que deja la ganancia pague como pague el cliente. El nombre, la foto y el costo se cargan en el catálogo."}
           </p>
         </div>
-        {/* Molde del Precios | Ventas de ML. Nunca se mezclan en la tabla. */}
+        <div className="flex flex-wrap gap-3">
+        {/* Frascos, decants y cajas nunca se mezclan en la tabla de precios. En
+            Ventas van todos juntos: una orden puede traer de los tres. */}
+        {!enVentas && (
         <div className="flex overflow-hidden rounded-[3px] border" style={{ borderColor: "var(--linea)" }} role="tablist">
           {[
             ["frascos", `Frascos (${frascos.length})`],
@@ -477,8 +488,31 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
             </button>
           ))}
         </div>
+        )}
+        <div className="flex overflow-hidden rounded-[3px] border" style={{ borderColor: "var(--linea)" }}>
+          {[
+            ["precios", "Precios"],
+            ["ventas", "Ventas"],
+          ].map(([id, texto]) => (
+            <button
+              key={id}
+              onClick={() => setSeccion(id)}
+              aria-pressed={seccion === id}
+              className="k-col px-3 py-[7px] transition"
+              style={
+                seccion === id
+                  ? { background: "var(--tinta)", color: "var(--papel)" }
+                  : { background: "var(--papel)", color: "var(--humo)" }
+              }
+            >
+              {texto}
+            </button>
+          ))}
+        </div>
+        </div>
       </div>
 
+      {!enVentas && (
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative">
           <Search
@@ -551,6 +585,7 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
           </button>
         )}
       </div>
+      )}
 
       <BandaConexionTN
         cuenta={cuenta}
@@ -559,13 +594,19 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
         trayendo={trayendo}
         onConectar={conectar}
         onRefrescar={traerProductos}
-        onActualizar={abrirActualizar}
+        onActualizar={enVentas ? undefined : abrirActualizar}
       />
       {errorTN && (
         <p className="mb-4 text-[12.5px]" style={{ color: "var(--oxido)" }}>
           {errorTN}
         </p>
       )}
+      {enVentas && (
+        <VentasTN perfumes={todos} cuenta={cuenta} ajustesTN={ajustesTodos.tiendaNube ?? {}} onAjustes={onAjustes} onReconectar={conectar} />
+      )}
+
+      {!enVentas && (
+      <>
       {panel && (
         <PanelActualizarTN
           {...panel}
@@ -657,6 +698,8 @@ export default function PestanaTiendaNube({ perfumes: frascos, ajustes: ajustesT
             </ul>
           </div>
         </div>
+      )}
+      </>
       )}
     </section>
   );

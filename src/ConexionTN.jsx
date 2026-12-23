@@ -59,7 +59,7 @@ export function BandaConexionTN({ cuenta, productos, vinculados, trayendo, onCon
             <button onClick={onRefrescar} disabled={trayendo} title="Volver a leer los productos de Tiendanube" className={boton} style={{ borderColor: "var(--linea)", color: "var(--humo)" }}>
               <RefreshCw size={14} className={trayendo ? "animate-spin" : ""} /> Releer
             </button>
-            <button
+            {onActualizar && <button
               onClick={onActualizar}
               disabled={trayendo || vinculados === 0}
               title={vinculados === 0 ? "Primero vinculá algún perfume con su producto (columna En Tiendanube)" : "Ver qué precios no coinciden y decidir la promoción"}
@@ -67,7 +67,7 @@ export function BandaConexionTN({ cuenta, productos, vinculados, trayendo, onCon
               style={{ borderColor: "var(--tinta)", color: "var(--tinta)" }}
             >
               <Upload size={14} /> Actualizar precios en Tiendanube
-            </button>
+            </button>}
           </>
         )}
       </div>

@@ -43,6 +43,10 @@ export const leerPublicacionesML = async () => (await pedir("/publicaciones")).p
 export const actualizarPublicacionML = (id, cambios) =>
   pedir(`/publicaciones/${id}`, { method: "PUT", body: JSON.stringify(cambios) });
 
+/* Los cobros de Mercado Pago por id. Solo lectura.
+   -> { id: { cobrado, neto, devuelto, impuestos } | { error } } */
+export const leerPagosMP = async (ids) => (await pedir(`/pagos?ids=${ids.join(",")}`)).pagos;
+
 /* Solo lectura. `desde`/`hasta` en AAAA-MM-DD, hora de Argentina.
    -> { ordenes, envios, total, truncado } (ver gananciasDeVentas en gananciasML.js) */
 export const leerVentasML = (desde, hasta) =>

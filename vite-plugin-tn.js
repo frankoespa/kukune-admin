@@ -25,6 +25,7 @@ import { loadEnv } from "vite";
    · GET  /api/tn/categorias                -> {categorias: [{id, nombre}]}
    · PUT  /api/tn/productos/<prod>/categorias {agregar|quitar: id}   (ESCRIBE)
    · POST /api/tn/productos                 crea un producto nuevo (caja de descubrimiento) (ESCRIBE)
+   · GET  /api/tn/ventas?desde&hasta        las órdenes del período (permiso `read_orders`), sin datos del comprador
    · GET  /api/tn/cupones                   los cupones de la tienda (permiso de cupones)
    · POST /api/tn/cupones                   crea un cupón (ESCRIBE)
    · PUT  /api/tn/cupones/<id>              cambia un cupón, solo lo que cambió (ESCRIBE)
@@ -41,6 +42,9 @@ const AUTORIZAR = "https://www.tiendanube.com/apps";
 const AGENTE = "KUKUNE (frankoespa@gmail.com)";
 const POR_PAGINA = 200;
 const POR_PAGINA_CUPONES = 100;
+const TOPE_PAGINAS_VENTAS = 10; // 2000 órdenes
+const RESPIRO_MS = 550; // tope de 2 pedidos por segundo
+const FECHA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 
 /* Lo que se pega puede ser la dirección entera (…?code=…&state=…) o el código
    solo. Pura y exportada para probarla desde Node. -> { code, state } o null. */
@@ -78,6 +82,48 @@ export const resumirProducto = (p) => ({
   variantes: (p.variants ?? []).map(resumirVariante),
   // Para saber a qué productos les aplica un cupón restringido por categoría.
   categorias: (p.categories ?? []).map((c) => (typeof c === "object" ? c.id : c)),
+});
+
+/* El envío de una orden, sumando sus Fulfillment Orders. El listado los puede
+   traer a medias (doc "Order"): si a alguno le falta el costo devuelve
+   `undefined` y hay que pedir la orden suelta. Sin ninguno, null.
+   -> { costo, retiro } | null | undefined */
+const resumirEnvio = (o) => {
+  const lista = Array.isArray(o.fulfillments) ? o.fulfillments : Array.isArray(o.fulfillment_orders) ? o.fulfillment_orders : [];
+  if (!lista.length) return null;
+  if (lista.some((f) => !f?.shipping || (f.shipping.type !== "pickup" && f.shipping.merchant_cost?.value == null))) return undefined;
+  return {
+    costo: lista.reduce((s, f) => s + (Number(f.shipping.merchant_cost?.value) || 0), 0),
+    retiro: lista.every((f) => f.shipping.type === "pickup"),
+  };
+};
+
+/* Lo que la pantalla de ventas necesita de una orden. Nombre, contacto,
+   documento y dirección del comprador NO salen de acá: no hacen falta. */
+export const resumirOrdenTN = (o) => ({
+  id: o.id,
+  numero: o.number ?? null,
+  // "…+0000" no es ISO estricto: se le agregan los dos puntos.
+  fecha: String(o.created_at ?? "").replace(/([+-]\d{2})(\d{2})$/, "$1:$2"),
+  estado: o.status ?? null,
+  pago: o.payment_status ?? null,
+  origen: o.storefront ?? null,
+  subtotal: Number(o.subtotal) || 0,
+  descuento: Number(o.discount) || 0,
+  total: Number(o.total) || 0,
+  pasarela: o.gateway ?? null,
+  pasarelaNombre: o.gateway_name ?? null,
+  pasarelaId: o.gateway_id ?? null,
+  medio: o.payment_details?.method ?? null,
+  cuotas: Number(o.payment_details?.installments) || 1,
+  envio: resumirEnvio(o),
+  items: (o.products ?? []).map((x) => ({
+    productId: x.product_id,
+    variantId: x.variant_id,
+    nombre: nombreDe(x.name),
+    precio: Number(x.price) || 0,
+    cantidad: Number(x.quantity) || 0,
+  })),
 });
 
 /* Crear la variante de un decant (doc "Product Variant" 2025-03): `POST
@@ -379,6 +425,56 @@ export default function pluginTN() {
       return lista;
     };
 
+    /* Las órdenes creadas en el período. Solo lectura. A las que cuentan y
+       vinieron con el envío a medias se les pide el detalle de a una; si falla,
+       quedan con `envio: null` y la pantalla lo dice. */
+    const ventas = async (desde, hasta) => {
+      const crudas = [];
+      let truncado = false;
+      for (let pagina = 1; ; pagina++) {
+        const q = new URLSearchParams({
+          created_at_min: `${desde}T00:00:00-03:00`,
+          created_at_max: `${hasta}T23:59:59-03:00`,
+          aggregates: "fulfillment_orders",
+          per_page: String(POR_PAGINA),
+          page: String(pagina),
+        });
+        let r;
+        try {
+          r = await tn(`/orders?${q}`);
+        } catch (e) {
+          // Sin órdenes, o pasada la última página: 404 "Last page is …".
+          if (e.codigo === 404) break;
+          if (e.codigo === 403 || e.codigo === 401)
+            throw new ErrorTN(
+              403,
+              "Falta el permiso para leer órdenes: agregá \"Orders\" (lectura) en Datos básicos de la app (portal de socios) y tocá \"Volver a conectar\": el permiso nuevo recién vale al autorizar la app otra vez"
+            );
+          throw e;
+        }
+        crudas.push(...r);
+        if (r.length < POR_PAGINA) break;
+        if (pagina === TOPE_PAGINAS_VENTAS) {
+          truncado = true;
+          break;
+        }
+        await new Promise((ok) => setTimeout(ok, RESPIRO_MS));
+      }
+      const ordenes = crudas.map(resumirOrdenTN);
+      for (const o of ordenes) {
+        if (o.envio !== undefined) continue;
+        o.envio = null;
+        if (o.estado === "cancelled" || !["paid", "partially_refunded"].includes(o.pago)) continue;
+        await new Promise((ok) => setTimeout(ok, RESPIRO_MS));
+        try {
+          o.envio = resumirEnvio(await tn(`/orders/${o.id}?aggregates=fulfillment_orders`)) ?? null;
+        } catch {
+          /* queda null: envío desconocido */
+        }
+      }
+      return { ordenes, truncado };
+    };
+
     /* El stock va por POST /products/<p>/variants/stock (doc "Product Variant",
        tiendanube.dev): `replace` con el `id` de la variante escribe en la
        ubicación por defecto, haya o no Múltiples Ubicaciones. Si la variante
@@ -497,6 +593,15 @@ export default function pluginTN() {
           if (!producto.variantes.length)
             throw new ErrorTN(502, "Tiendanube creó el producto pero no devolvió su variante: buscalo y vinculalo a mano");
           return responder(res, { producto }, 201);
+        }
+
+        if (req.method === "GET" && ruta === "/ventas") {
+          const q = new URL(req.url, "http://x").searchParams;
+          const desde = q.get("desde") ?? "";
+          const hasta = q.get("hasta") ?? "";
+          if (!FECHA_VALIDA.test(desde) || !FECHA_VALIDA.test(hasta)) throw new ErrorTN(400, "Fechas inválidas (AAAA-MM-DD)");
+          if (desde > hasta) throw new ErrorTN(400, "La fecha de inicio es posterior a la de fin");
+          return responder(res, await ventas(desde, hasta));
         }
 
         // Cupones: leer, crear y editar. No se borran desde acá.

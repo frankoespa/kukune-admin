@@ -177,15 +177,16 @@ export function gananciasDeVentas(ordenes, envios, perfumes, pagos) {
 
 /* Reparte `total` entre las filas del grupo en proporción al ingreso y lo
    escribe en `campo`. El último se lleva el resto del redondeo: la suma cierra
-   exacta. */
-function repartir(grupo, total, campo) {
-  const base = grupo.reduce((s, f) => s + f.ingreso, 0);
+   exacta. `peso` es el campo por el que se reparte (gananciasTN.js reparte el
+   ingreso mismo, por el precio de lista). */
+export function repartir(grupo, total, campo, peso = "ingreso") {
+  const base = grupo.reduce((s, f) => s + f[peso], 0);
   let repartido = 0;
   grupo.forEach((f, i) => {
     const parte =
       i === grupo.length - 1
         ? redondear(total - repartido)
-        : redondear(base > 0 ? (total * f.ingreso) / base : total / grupo.length);
+        : redondear(base > 0 ? (total * f[peso]) / base : total / grupo.length);
     f[campo] = parte;
     repartido += parte;
   });
