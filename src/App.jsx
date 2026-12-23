@@ -44,7 +44,7 @@ import { aportesPendientes, conStockAsignado, sumarAportes } from "./stock";
 import { aplicarDolar, atarAlDolar, conCostoEnPesos, costoAlDolar, costoUSDParaPasar, desatar, estaAtado } from "./dolar";
 import MercadoLibre from "./MercadoLibre";
 import PestanaTiendaNube from "./PestanaTiendaNube";
-import { gananciaDeBanda, resolverPrecios, resolverPreciosDelCatalogo } from "./precios";
+import { gananciaDeBanda, preciosDePlanes, resolverPrecios, resolverPreciosDelCatalogo } from "./precios";
 import { aplicarAVendibles, asignarTipo, nombreConMedida, pasesDeMedida, resolverDecantsDelCatalogo, soltarEnDecant } from "./cuentasDecant";
 import PestanaDecants from "./PestanaDecants";
 import PestanaCajas from "./PestanaCajas";
@@ -1941,7 +1941,7 @@ export default function App() {
      borrara `margenObjetivo`, la fila volvería al precio viejo que tiene el
      estado crudo. Por eso los dos cambios van en el mismo `setPerfumes`. Es la
      misma trampa que en los pedidos (`soltarMargen`), y ya se pagó una vez. */
-  /* Soltar el margen de un plan de ML: mismo cuidado que en la venta directa —
+  /* Soltar el objetivo (margen o ganancia) de un plan de ML: mismo cuidado que en la venta directa —
      el precio calculado vive en la lista resuelta, así que hay que escribirlo en
      el estado en el mismo `setPerfumes` o el plan vuelve al precio viejo. */
   const soltarMargenMLDelCatalogo = (id, plan, precioResuelto) =>
@@ -1949,11 +1949,38 @@ export default function App() {
       ps.map((p) => {
         if (p.id !== id) return p;
         const margenes = { ...(p.margenesML ?? {}) };
+        const ganancias = { ...(p.gananciasML ?? {}) };
         delete margenes[plan];
+        delete ganancias[plan];
         return {
           ...p,
           margenesML: margenes,
-          preciosML: { ...(p.preciosML ?? {}), [plan]: precioResuelto },
+          gananciasML: Object.keys(ganancias).length ? ganancias : undefined,
+          preciosML: { ...preciosDePlanes(p), [plan]: precioResuelto },
+          precioML: undefined,
+        };
+      })
+    );
+
+  /* Fijar el objetivo de uno o varios planes de ML en uno o varios perfumes:
+     margen (fracción) o ganancia en pesos. Fijar uno suelta el otro en ESE plan;
+     los demás planes no se enteran. Lo usan las celdas y "Aplicar a todos". */
+  const fijarObjetivoML = (ids, planes, { margen, ganancia }) =>
+    setPerfumes((ps) =>
+      ps.map((p) => {
+        if (!ids.includes(p.id)) return p;
+        const margenes = { ...(p.margenesML ?? {}) };
+        const ganancias = { ...(p.gananciasML ?? {}) };
+        for (const plan of planes) {
+          delete margenes[plan];
+          delete ganancias[plan];
+          if (ganancia != null) ganancias[plan] = ganancia;
+          else margenes[plan] = margen;
+        }
+        return {
+          ...p,
+          margenesML: margenes,
+          gananciasML: Object.keys(ganancias).length ? ganancias : undefined,
         };
       })
     );
@@ -2525,6 +2552,7 @@ export default function App() {
           onAjustes={(campos) => setAjustes((a) => ({ ...a, ...campos }))}
           onCambiar={cambiarPerfume}
           onSoltarMargenML={soltarMargenMLDelCatalogo}
+          onFijarObjetivoML={fijarObjetivoML}
           onStockBase={asignarStockACanal}
           onConfirmar={setDialogo}
         />

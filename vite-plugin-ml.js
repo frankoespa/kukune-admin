@@ -354,6 +354,53 @@ export function errorDePromoEnCastellano(datos, status) {
   return crudo || `Error ${status}`;
 }
 
+/* ---------- Lo que ML dice del precio (solo lectura) ----------
+
+   Dos fuentes distintas, que casi siempre dan números parecidos:
+   · Referencia de precios (doc "Referencias de precios"):
+     GET /suggestions/items/<MLA>/details. Es el aviso de "mejor precio" del
+     panel de ML: compara con publicaciones parecidas de ML y de afuera. Solo
+     la tienen las que figuran en /suggestions/user/<id>/items; las demás dan
+     404, por eso se pide la lista primero.
+   · Competencia en catálogo (doc "Competencia"):
+     GET /items/<MLA>/price_to_win?version=v2. Solo para las de catálogo:
+     si gana, comparte el primer lugar o pierde, y a qué precio ganaría. */
+
+/* -> { estado, actual, sugerido, aplica, comparadas, parecidas, fecha } o null.
+   `aplica: false` es ML diciendo que esa referencia no sirve (pasa con una
+   sola publicación comparada): se devuelve igual y la pantalla la descarta. */
+export function resumirReferencia(d) {
+  const sugerido = positivo(d?.suggested_price?.amount);
+  if (!d || !sugerido) return null;
+  return {
+    estado: d.status ?? null,
+    actual: positivo(d.current_price?.amount),
+    sugerido,
+    aplica: d.applicable_suggestion !== false,
+    comparadas: Number(d.metadata?.compared_values) || 0,
+    parecidas: (d.metadata?.graph ?? [])
+      .map((g) => ({ precio: positivo(g.price?.amount), titulo: g.info?.title ?? "", vendidas: Number(g.info?.sold_quantity) || 0 }))
+      .filter((g) => g.precio),
+    fecha: d.last_updated ?? null,
+  };
+}
+
+/* -> { estado, actual, paraGanar, ganador, compartiendo, oportunidades, razones } o null.
+   estado: winning | sharing_first_place | competing | listed. */
+export function resumirCompetencia(d) {
+  if (!d?.status) return null;
+  return {
+    estado: d.status,
+    actual: positivo(d.current_price),
+    paraGanar: positivo(d.price_to_win),
+    ganador: d.winner ? { id: d.winner.item_id ?? null, precio: positivo(d.winner.price) } : null,
+    compartiendo: d.competitors_sharing_first_place ?? null,
+    // Lo que no tenés y te daría más chances de ganar (Full, cuotas sin interés…).
+    oportunidades: (d.boosts ?? []).filter((b) => b.status === "opportunity").map((b) => b.description || b.id),
+    razones: Array.isArray(d.reason) ? d.reason : [],
+  };
+}
+
 /* GET /seller-promotions/items/<MLA> devuelve una lista de promos del ítem. */
 export function resumirPromos(lista, tipoPorDefecto = null) {
   const crudas = Array.isArray(lista) ? lista : lista?.results ?? [];
@@ -501,6 +548,36 @@ export default function pluginML() {
           if (x.body?.id && (estado === undefined || estado === 200)) items.push(resumir(x.body));
         }
       }
+      /* En las de CATÁLOGO, `price` de /items no es el precio: queda con un
+         número viejo aunque ML ya les haya sincronizado el de la normal.
+         Medido el 07/12/2026: la de catálogo del Musamam decía $114.400 en
+         /items y $122.400 (el de la normal) en /items/<id>/sale_price, con
+         /public/buybox/sync en SYNC. Por eso la celda quedaba "sincronizando"
+         para siempre después de Actualizar precios. Para esas se lee el
+         precio de la API de Precios. `amount` de /sale_price es lo que paga
+         el comprador (con la promo, si hay).
+         El de LISTA sale del precio `standard` de /items/<id>/prices, NO de
+         `regular_amount` de /sale_price: con una promo activa, ese
+         `regular_amount` es el de lista que había cuando se armó la promo y
+         queda congelado. Medido el 21/12/2026: 9PM Night Out subido a
+         $140.600, `standard` = 140.600 en las dos publicaciones, pero
+         `regular_amount` = 137.400 (de la promo NAVIDAD del 09/12), y la de
+         catálogo quedaba "sincronizando" aunque ML ya la había sincronizado.
+         `regular_amount` queda solo de respaldo si /prices no contesta.
+         Si nada contesta, queda lo de /items. Solo las de catálogo: son
+         pocas y en las normales `price` sí es el de lista. */
+      for (const it of items) {
+        if (!it.catalogo) continue;
+        // Una tras otra, como el resto: el tope de ML es de 2 pedidos/s.
+        const p = await mlCrudo(`/items/${it.id}/sale_price?context=channel_marketplace`);
+        const ps = await mlCrudo(`/items/${it.id}/prices`);
+        const estandar = ps.ok ? (ps.datos?.prices ?? []).find((x) => x.type === "standard") : null;
+        const lista = Number(estandar?.amount) > 0 ? Number(estandar.amount) : p.ok ? Number(p.datos?.regular_amount ?? p.datos?.amount) : 0;
+        if (!(lista > 0)) continue;
+        it.precioLista = lista;
+        const paga = p.ok ? Number(p.datos?.amount) : 0;
+        it.precio = paga > 0 && paga <= lista ? paga : lista;
+      }
       return items;
     };
 
@@ -623,6 +700,31 @@ export default function pluginML() {
       return { promos, errores, sinPermiso };
     };
 
+    /* Referencia de precio de las publicaciones pedidas (las que ML tiene) y
+       competencia de las de catálogo. Un 404 de una sola no es error: no tiene
+       dato. -> { referencias: {MLA: …}, competencia: {MLA: …} } */
+    const referenciasDeItems = async (ids, catalogo) => {
+      const yo = await ml("/users/me");
+      const lista = await mlCrudo(`/suggestions/user/${yo.id}/items`);
+      const conReferencia = new Set(lista.ok ? lista.datos?.items ?? [] : []);
+      const pedir = [...new Set([...ids, ...catalogo])].filter((id) => conReferencia.has(id));
+      const referencias = {};
+      const crudas = await deAPocos(pedir, async (id) => {
+        const r = await mlCrudo(`/suggestions/items/${id}/details`);
+        if (!r.ok) throw new ErrorML(r.status, r.datos?.message || `Error ${r.status}`);
+        return resumirReferencia(r.datos);
+      });
+      for (const [id, v] of Object.entries(crudas)) if (v && !v.error) referencias[id] = v;
+      const competencia = {};
+      const comp = await deAPocos(catalogo, async (id) => {
+        const r = await mlCrudo(`/items/${id}/price_to_win?version=v2`);
+        if (!r.ok) throw new ErrorML(r.status, r.datos?.message || `Error ${r.status}`);
+        return resumirCompetencia(r.datos);
+      });
+      for (const [id, v] of Object.entries(comp)) if (v && !v.error) competencia[id] = v;
+      return { referencias, competencia };
+    };
+
     /* De a A_LA_VEZ en paralelo: con un mes de ventas son decenas de pedidos. Si
        uno falla queda `{ error }` y la venta se muestra igual, sin ese dato. */
     const deAPocos = async (ids, traer) => {
@@ -733,6 +835,18 @@ export default function pluginML() {
           if (ids.length > TOPE_PROMOS)
             throw new ErrorML(400, `Máximo ${TOPE_PROMOS} publicaciones por pedido`);
           return responder(res, await promocionesDeItems(ids));
+        }
+
+        if (req.method === "GET" && ruta === "/referencias") {
+          const q = new URL(req.url, "http://x").searchParams;
+          const lista = (k) => [...new Set((q.get(k) ?? "").split(",").map((s) => s.trim()).filter(Boolean))];
+          const ids = lista("ids");
+          const catalogo = lista("catalogo");
+          const malo = [...ids, ...catalogo].find((id) => !ITEM_VALIDO.test(id));
+          if (malo) throw new ErrorML(400, `Id de publicación inválido: ${malo}`);
+          if (ids.length + catalogo.length > TOPE_PROMOS * 2)
+            throw new ErrorML(400, "Demasiadas publicaciones por pedido");
+          return responder(res, await referenciasDeItems(ids, catalogo));
         }
 
         if (req.method === "GET" && ruta === "/ventas") {

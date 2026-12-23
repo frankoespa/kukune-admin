@@ -7,6 +7,7 @@ import { NumberCell } from "./NumberCell";
 import {
   leerCampanasML,
   leerItemsDeCampanaML,
+  precioListaDe,
   nombreDePlan,
   nombreDeTipoPromo,
   ponerPromoML,
@@ -72,7 +73,12 @@ function Plazo({ campana }) {
   );
 }
 
-export default function PromocionesML({ perfumes, ajustes, cuenta, onConfirmar }) {
+export default function PromocionesML({ perfumes, ajustes, cuenta, onConfirmar, publicaciones }) {
+  // El precio de lista de HOY de cada publicación: el de la campaña queda congelado.
+  const listas = useMemo(
+    () => new Map((publicaciones ?? []).map((p) => [p.id, precioListaDe(p)])),
+    [publicaciones]
+  );
   const [campanas, setCampanas] = useState(null);
   const [sinPermiso, setSinPermiso] = useState(false);
   const [trayendo, setTrayendo] = useState(false);
@@ -190,6 +196,7 @@ export default function PromocionesML({ perfumes, ajustes, cuenta, onConfirmar }
               datos={porCampana[c.id]}
               perfumes={perfumes}
               ajustes={ajustes}
+              listas={listas}
               onAbrir={() => abrir(c)}
               onConfirmar={onConfirmar}
               onCambioEnML={() => {
@@ -204,7 +211,7 @@ export default function PromocionesML({ perfumes, ajustes, cuenta, onConfirmar }
   );
 }
 
-function Campana({ campana, abierta, datos, perfumes, ajustes, onAbrir, onConfirmar, onCambioEnML }) {
+function Campana({ campana, abierta, datos, perfumes, ajustes, listas, onAbrir, onConfirmar, onCambioEnML }) {
   /* En una campaña tradicional el precio lo pone el vendedor, así que la fila es
      editable y arranca en el que sugiere ML. Se tantea acá, en estado de
      pantalla: nada se manda hasta confirmar. */
@@ -223,8 +230,8 @@ function Campana({ campana, abierta, datos, perfumes, ajustes, onAbrir, onConfir
     [datos, editados]
   );
   const r = useMemo(
-    () => (datos?.items ? filasDeCampana(campana, items, perfumes, ajustes) : null),
-    [campana, items, datos, perfumes, ajustes]
+    () => (datos?.items ? filasDeCampana(campana, items, perfumes, ajustes, listas) : null),
+    [campana, items, datos, perfumes, ajustes, listas]
   );
   const Flecha = abierta ? ChevronDown : ChevronRight;
 
@@ -568,7 +575,17 @@ function Fila({ f, editable, enVuelo, error, hecho, onEditar, onEntrar, onSalir 
       <span className="k-col px-2" style={{ color: "var(--humo)" }}>
         {nombreDePlan(f.plan)}
       </span>
-      <Cifra titulo="El precio que tiene publicado hoy, sin promoción">{pesos(f.lista)}</Cifra>
+      <Cifra titulo="El precio de lista que tiene publicado hoy">
+        {pesos(f.lista)}
+        {/* Escrito y no en un `title`: si subiste el precio después de entrar,
+            la campaña sigue con el viejo y el descuento que ve el comprador
+            se mide desde ahí. */}
+        {f.listaPromo > 0 && f.listaPromo !== f.lista && (
+          <span className="k-num block text-[10px]" style={{ color: "var(--humo)" }}>
+            en la promo {pesos(f.listaPromo)}
+          </span>
+        )}
+      </Cifra>
       {/* En una campaña tradicional el precio lo pone el vendedor: se edita acá
           y la ganancia de la fila se recalcula al tipear. En una co-fondeada lo
           define ML, así que va suelto, sin caja. */}

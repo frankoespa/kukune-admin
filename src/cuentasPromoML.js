@@ -42,8 +42,16 @@ export function loQueLlega(item, campana, precio) {
                      lo primero que se ve es a qué perfume no conviene entrar.
    · `sinCosto`    — vinculadas sin costo en el catálogo: no se inventa ninguno.
    · `sinVincular` — publicaciones que no son de ningún perfume de la app.
-   · `total`       — cuánto cambia la ganancia por unidad si entraran todas. */
-export function filasDeCampana(campana, items, perfumes, ajustes = {}) {
+   · `total`       — cuánto cambia la ganancia por unidad si entraran todas.
+
+   `listas` (Map MLA → precio de lista que tiene HOY la publicación) es para la
+   columna Lista y "hoy sin promo". El `original_price` que trae la campaña
+   (`item.lista`) queda CONGELADO en el precio que tenía la publicación cuando
+   entró a la promo: medido el 21/12/2026, 9PM Night Out subido a $140.600 seguía
+   en $137.400 en NAVIDAD. Ese número viaja como `listaPromo` y sigue siendo la
+   base de lo que pone ML en una co-fondeada (es la referencia de ML). Sin
+   `listas`, o sin la publicación leída, queda el de la campaña. */
+export function filasDeCampana(campana, items, perfumes, ajustes = {}, listas = null) {
   const indice = indiceDePublicaciones(perfumes);
   const comisionML = Number(ajustes.comisionML) || 0;
   const envioML = Number(ajustes.envioML) || 0;
@@ -67,6 +75,7 @@ export function filasDeCampana(campana, items, perfumes, ajustes = {}) {
       continue;
     }
     const comision = comisionML + (plan === 1 ? 0 : Number(cuotasML[plan]) || 0);
+    const listaHoy = Number(listas?.get(item.itemId)) > 0 ? Number(listas.get(item.itemId)) : item.lista;
     const precio = precioAEvaluar(item);
     /* Sin precio no hay nada que calcular: es una candidata a la que ML todavía
        no le puso número ni sugerencia. Con `recibe` aparte daría el absurdo de
@@ -74,9 +83,11 @@ export function filasDeCampana(campana, items, perfumes, ajustes = {}) {
     const recibe = precio == null ? null : loQueLlega(item, campana, precio);
     const conPromo = resultadoDeCanal({ costo, precio, comision, envio: envioML, recibe });
     // Lo que deja hoy, al precio que está publicado, sin promo.
-    const hoy = resultadoDeCanal({ costo, precio: item.lista, comision, envio: envioML });
+    const hoy = resultadoDeCanal({ costo, precio: listaHoy, comision, envio: envioML });
     filas.push({
       ...base,
+      lista: listaHoy,
+      listaPromo: item.lista,
       comision,
       precio,
       recibe,

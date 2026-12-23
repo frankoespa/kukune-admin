@@ -2,7 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, Check, RefreshCw, RotateCcw, Upload, X } from "lucide-react";
 import { actualizarEnML, estadoDePublicacionesML, leerPublicacionML, nombreDePlan, urlDeCarpetaML, vinculosDe } from "./clienteML";
-import { CAMPOS_FICHA, cambiosDeActualizacion, descripcionDesdeTxt, fichaDesdeAtributos, fichaDesdeTxt } from "./armadoML";
+import {
+  CAMPOS_FICHA,
+  DIMENSIONES,
+  GRUPOS_MEDIDAS,
+  cambiosDeActualizacion,
+  descripcionDesdeTxt,
+  fichaDesdeAtributos,
+  fichaDesdeTxt,
+  medidasDesdeAtributos,
+} from "./armadoML";
+import { NumberCell } from "./NumberCell";
 import { Aviso, CampoFicha, Paso, SelectorDeFotos, caja, campo, usable, useCarpetaML, useListasFicha } from "./piezasPublicarML";
 
 /* ============================================================
@@ -31,6 +41,7 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
   const [todas, setTodas] = useState([]); // estado de todas las normales
   const [errorCarga, setErrorCarga] = useState("");
   const [ficha, setFicha] = useState({});
+  const [medidas, setMedidas] = useState({});
   const [familyName, setFamilyName] = useState("");
   const [descripcion, setDescripcion] = useState("");
   // La tira final: { tipo: "ml", id, url } | { tipo: "carpeta", archivo }. null hasta leer ML.
@@ -51,6 +62,7 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
         setBase(b);
         setTodas(t);
         setFicha(fichaDesdeAtributos(b.attributes));
+        setMedidas(medidasDesdeAtributos(b.attributes));
         setTira(b.fotos.map((f) => ({ tipo: "ml", id: f.id, url: f.url })));
         setFamilyName(b.familyName);
         setDescripcion(b.descripcion);
@@ -62,6 +74,7 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fichaBase = useMemo(() => (base ? fichaDesdeAtributos(base.attributes) : {}), [base]);
+  const medidasBase = useMemo(() => (base ? medidasDesdeAtributos(base.attributes) : {}), [base]);
 
   /* Una por producto de usuario: las del mismo se sincronizan entre sí. Una sin
      producto de usuario va sola. */
@@ -80,9 +93,10 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
 
   const cambios = base
     ? cambiosDeActualizacion(
-        { ficha: fichaBase, familyName: base.familyName, descripcion: base.descripcion, fotos: base.fotos.map((f) => f.id) },
+        { ficha: fichaBase, medidas: medidasBase, familyName: base.familyName, descripcion: base.descripcion, fotos: base.fotos.map((f) => f.id) },
         {
           ficha,
+          medidas,
           familyName: nombreTrabado ? base.familyName : familyName,
           descripcion,
           fotos: tira,
@@ -95,8 +109,8 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
   const alDia = (pub, pedido, fotosSubidas) => {
     if (fotosSubidas && pub.fotos.map((f) => f.id).join() !== fotosSubidas.join()) return false;
     const resto = cambiosDeActualizacion(
-      { ficha: fichaDesdeAtributos(pub.attributes), familyName: pub.familyName },
-      { ficha: pedido.ficha, familyName: pedido.familyName ?? "" }
+      { ficha: fichaDesdeAtributos(pub.attributes), medidas: medidasDesdeAtributos(pub.attributes), familyName: pub.familyName },
+      { ficha: pedido.ficha, medidas: pedido.medidas, familyName: pedido.familyName ?? "" }
     );
     return resto.renglones.length === 0;
   };
@@ -147,7 +161,7 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
             ...(String(cambios.familyName ?? "").trim() ? { familyNameML: cambios.familyName.trim() } : {}),
           });
           onActualizado();
-          controlar({ ficha, familyName: cambios.familyName }, r.fotos, false);
+          controlar({ ficha, medidas, familyName: cambios.familyName }, r.fotos, false);
         } catch (e) {
           setError(e.message);
         } finally {
@@ -226,7 +240,42 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
                 </div>
               </Paso>
 
-              <Paso n={3} titulo="Nombre y descripción">
+              <Paso n={3} titulo="Medidas del paquete">
+                <p className="mb-2 text-[12px]" style={{ color: "var(--humo)" }}>
+                  Arrancan como están hoy en Mercado Libre. El de <strong>fábrica</strong> es la caja del perfume; el de{" "}
+                  <strong>envío</strong> es con el que lo despachás, y es el que usa ML para cotizar el envío. Se manda solo lo
+                  que cambies; dejar un campo vacío no lo borra.
+                </p>
+                <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
+                  {GRUPOS_MEDIDAS.map((g) => (
+                    <div key={g.id}>
+                      <span className="k-col mb-1 block" style={{ color: "var(--humo)" }}>
+                        {g.nombre}
+                      </span>
+                      <div className="grid grid-cols-4 gap-2">
+                        {DIMENSIONES.map((d) => (
+                          <label key={d.id} className="block">
+                            <span className="k-col mb-0.5 block" style={{ color: "var(--humo)" }}>
+                              {d.nombre}
+                            </span>
+                            <NumberCell
+                              value={medidas[g.id]?.[d.id] ?? 0}
+                              suffix={d.unidad}
+                              onChange={(v) =>
+                                !trabajando &&
+                                !resultado &&
+                                setMedidas((m) => ({ ...m, [g.id]: { ...(m[g.id] ?? {}), [d.id]: v } }))
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Paso>
+
+              <Paso n={4} titulo="Nombre y descripción">
                 <label className="block" title={nombreTrabado ? `Ya vendió ${vendidas}: Mercado Libre no deja cambiar el nombre` : ""}>
                   <span className="k-col mb-1 block" style={{ color: "var(--humo)" }}>
                     Nombre de la publicación {nombreTrabado ? `· trabado: ya tiene ${vendidas} venta${vendidas === 1 ? "" : "s"}` : `(${familyName.trim().length}/120)`}
@@ -246,7 +295,7 @@ export default function ActualizarML({ perfume, planes, onCambiar, onConfirmar, 
                 </label>
               </Paso>
 
-              <Paso n={4} titulo="Qué cambia">
+              <Paso n={5} titulo="Qué cambia">
                 {cambios.renglones.length === 0 ? (
                   <p className="text-[12.5px]" style={{ color: "var(--humo)" }}>
                     Nada todavía: todo está igual que en Mercado Libre.

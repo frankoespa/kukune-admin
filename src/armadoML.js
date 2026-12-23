@@ -324,6 +324,55 @@ export function fichaDesdeAtributos(attributes) {
   return ficha;
 }
 
+/* Las medidas de una publicación, como atributos de ML. Son dos juegos:
+   · PACKAGE_*        — el paquete de FÁBRICA (la caja del perfume).
+   · SELLER_PACKAGE_* — el paquete con el que se DESPACHA, que es el que usa ML
+                        para cotizar el envío. Al publicar sale de las
+                        condiciones (`terminosDeVenta` / `cuerpoDeItem`).
+   Se guardan en cm y g; ML puede devolverlas en otra unidad (mm, kg) y se
+   convierten al leer. */
+export const GRUPOS_MEDIDAS = [
+  { id: "fabrica", nombre: "Paquete de fábrica", prefijo: "PACKAGE_" },
+  { id: "envio", nombre: "Paquete para el envío", prefijo: "SELLER_PACKAGE_" },
+];
+export const DIMENSIONES = [
+  { id: "alto", nombre: "Alto", sufijo: "HEIGHT", unidad: "cm" },
+  { id: "ancho", nombre: "Ancho", sufijo: "WIDTH", unidad: "cm" },
+  { id: "largo", nombre: "Largo", sufijo: "LENGTH", unidad: "cm" },
+  { id: "peso", nombre: "Peso", sufijo: "WEIGHT", unidad: "g" },
+];
+const A_BASE = { mm: 0.1, cm: 1, m: 100, mg: 0.001, g: 1, kg: 1000 };
+
+const numeroDeAtributo = (a, unidad) => {
+  const s = a?.values?.[0]?.struct;
+  let n = s?.number;
+  let u = s?.unit;
+  if (n == null) {
+    const m = String(a?.value_name ?? "").replace(",", ".").match(/([\d.]+)\s*([a-zA-Z]*)/);
+    if (!m) return null;
+    n = parseFloat(m[1]);
+    u = m[2];
+  }
+  n = Number(n);
+  if (!Number.isFinite(n)) return null;
+  const f = A_BASE[String(u || unidad).toLowerCase()] ?? 1;
+  return Math.round(n * f * 1000) / 1000;
+};
+
+/* -> { fabrica: {alto, ancho, largo, peso}, envio: {…} }, sin las que no están. */
+export function medidasDesdeAtributos(attributes) {
+  const porId = new Map((attributes ?? []).map((a) => [a.id, a]));
+  const salida = {};
+  for (const g of GRUPOS_MEDIDAS) {
+    salida[g.id] = {};
+    for (const d of DIMENSIONES) {
+      const n = numeroDeAtributo(porId.get(g.prefijo + d.sufijo), d.unidad);
+      if (n != null) salida[g.id][d.id] = n;
+    }
+  }
+  return salida;
+}
+
 /* Cómo se compara un campo: dos fichas que dicen lo mismo con otra forma
    ("Lavanda, Cedro" y "Lavanda,Cedro") no son un cambio. */
 const comparable = (c, v) => {
@@ -371,6 +420,20 @@ export function cambiosDeActualizacion(actual, nuevo) {
       ? String(nuevo.familyName).trim()
       : null;
   if (familyName) renglones.push({ campo: "Nombre", antes: actual.familyName || "—", despues: familyName });
+  /* Medidas: como la ficha, solo las que cambian, y vaciar no borra. */
+  const medidas = [];
+  for (const g of GRUPOS_MEDIDAS)
+    for (const d of DIMENSIONES) {
+      const antes = actual.medidas?.[g.id]?.[d.id];
+      const despues = Number(nuevo.medidas?.[g.id]?.[d.id]);
+      if (!(despues > 0) || Number(antes) === despues) continue;
+      medidas.push({ id: g.prefijo + d.sufijo, value_name: `${despues} ${d.unidad}` });
+      renglones.push({
+        campo: `${g.nombre} · ${d.nombre.toLowerCase()}`,
+        antes: antes != null ? `${antes} ${d.unidad}` : "—",
+        despues: `${despues} ${d.unidad}`,
+      });
+    }
   const descripcion =
     String(nuevo.descripcion ?? "").trim() && String(nuevo.descripcion).trim() !== String(actual.descripcion ?? "").trim()
       ? String(nuevo.descripcion).trim()
@@ -381,7 +444,7 @@ export function cambiosDeActualizacion(actual, nuevo) {
   const resumen = Array.isArray(nuevo.fotos) ? resumenDeFotos(actual.fotos ?? [], nuevo.fotos) : null;
   const fotos = resumen?.cambia ? nuevo.fotos : null;
   if (fotos) renglones.push({ campo: "Fotos", antes: resumen.antes, despues: resumen.despues });
-  return { renglones, atributos: atributosDeFicha(cambiados), quitadas: resumen?.quitadas ?? 0, familyName, descripcion, fotos };
+  return { renglones, atributos: [...atributosDeFicha(cambiados), ...medidas], quitadas: resumen?.quitadas ?? 0, familyName, descripcion, fotos };
 }
 
 /* Qué pasa con las fotos de una publicación si se manda `tira`: ML deja

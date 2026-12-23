@@ -282,22 +282,20 @@ export function resolverPreciosDelCatalogo(perfumes, ajustes = {}) {
     }
 
     // Un precio por plan clavado: cada publicación de ML se despeja sola.
-    const margenes = margenesDePlanes(p);
-    const planes = Object.keys(margenes);
+    const objetivos = objetivosML(p);
+    const planes = Object.keys(objetivos);
     if (planes.length) {
       const precios = preciosDePlanes(p);
       let nuevos = null;
       for (const clave of planes) {
         const plan = Number(clave);
-        if (margenes[clave] == null) continue;
         const comision = comisionML + (plan === 1 ? 0 : Number(cuotasML[plan]) || 0);
-        const precio = precioDesdeMargenEnCanal({
-          costo: p.costo,
-          margen: margenes[clave],
-          comision,
-          envio: envioML,
-          redondeo: redondeoML,
-        });
+        const { ganancia, margen } = objetivos[clave];
+        const canal = { costo: p.costo, comision, envio: envioML, redondeo: redondeoML };
+        const precio =
+          ganancia != null
+            ? precioParaIgualar({ ...canal, ganancia })
+            : precioDesdeMargenEnCanal({ ...canal, margen });
         if (precio === null || precio === (Number(precios[clave]) || 0)) continue;
         nuevos = { ...(nuevos ?? precios), [clave]: precio };
       }
@@ -839,6 +837,19 @@ export function margenesDePlanes(perfume) {
   return perfume?.margenesML ?? {};
 }
 
+/* El objetivo de cada plan fijado: `{ plan: {ganancia} | {margen} }`. La
+   ganancia en pesos vive en `gananciasML`, mapa gemelo de `margenesML`, y si
+   aparecieran los dos manda ella, igual que en `objetivoDirecto`. Un plan que
+   no está acá tiene el precio a mano. */
+export function objetivosML(perfume) {
+  const salida = {};
+  for (const [plan, margen] of Object.entries(margenesDePlanes(perfume)))
+    if (margen != null) salida[plan] = { margen: Number(margen) };
+  for (const [plan, ganancia] of Object.entries(perfume?.gananciasML ?? {}))
+    if (ganancia != null) salida[plan] = { ganancia: Number(ganancia) };
+  return salida;
+}
+
 /* El precio guardado de un plan. Los perfumes de antes tenían un único
    `precioML`: se lee como el precio de un pago. La conversión es en memoria —
    el archivo recién cambia de forma cuando el usuario toca algo del catálogo. */
@@ -877,7 +888,7 @@ export function analisisDePrecio({
   const directo = resultadoDeCanal({ costo: c, precio: p });
 
   const precios = preciosDePlanes(perfume);
-  const margenes = margenesDePlanes(perfume);
+  const objetivos = objetivosML(perfume);
   const ml = (planes ?? planesPublicables(cuotasML)).map((plan) => {
     const comision = (Number(comisionML) || 0) + (plan === 1 ? 0 : Number(cuotasML[plan]) || 0);
     const precio = Number(precios[plan]) || 0;
@@ -905,8 +916,9 @@ export function analisisDePrecio({
       precio,
       comision,
       promo,
-      // Clavado = el precio de este plan lo manda el margen, no la mano.
-      margenObjetivo: margenes[plan] ?? null,
+      // Fijado = el precio de este plan lo manda el margen o la ganancia, no la mano.
+      margenObjetivo: objetivos[plan]?.margen ?? null,
+      gananciaObjetivo: objetivos[plan]?.ganancia ?? null,
       ...resultadoDeCanal({ costo: c, precio, comision, envio: envioML }),
       // A cuánto publicar EN ESTE PLAN para ganar lo mismo que vendiendo directo.
       sugerido: precioParaIgualar({

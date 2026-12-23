@@ -35,7 +35,9 @@ const colorDif = (dif) =>
 
    Lo usan el catálogo (venta directa) y Tiendanube. Solo Tiendanube pasa
    `formas`, y ahí aparecen "Medido contra" e "Igualar a venta directa"; solo el
-   catálogo pasa `conBanda`, y ahí aparece "Banda".
+   catálogo pasa `conBanda`, y ahí aparece "Banda". Mercado Libre pasa `planes`
+   ([{id, nombre}]) y ahí se elige en cuál se fija ("" = en todos): llega a
+   `onFijar` como `plan`, y `esAMano` lo recibe de segundo argumento.
    `onFijar` recibe los ids y `{margen | ganancia | banda | igualarDirecto, formaId}`.
    `esAMano(p)` dice qué perfume tiene hoy el precio puesto a mano, `zona` es el
    color del canal y `avisoFinal` cierra el texto de la confirmación. */
@@ -43,6 +45,7 @@ export default function AplicarATodos({
   perfumes,
   filtrado,
   formas,
+  planes,
   conBanda,
   banda: bandaGuardada,
   redondeo = 1,
@@ -56,6 +59,7 @@ export default function AplicarATodos({
   const [tipo, setTipo] = useState("margen");
   const [valor, setValor] = useState(0);
   const [formaId, setFormaId] = useState("");
+  const [planId, setPlanId] = useState("");
   // Los tres números de la banda arrancan en la última que se aplicó.
   const [piso, setPiso] = useState(() => Number(bandaGuardada?.piso) || 0);
   const [margenBanda, setMargenBanda] = useState(() => (Number(bandaGuardada?.margen) || 0) * 100);
@@ -72,7 +76,8 @@ export default function AplicarATodos({
      resolver. */
   const alcanzados = igualar ? conCosto.filter((p) => Number(p.precioPublico) > 0) : conCosto;
   const sinDirecto = conCosto.length - alcanzados.length;
-  const aMano = alcanzados.filter(esAMano).length;
+  const plan = planes?.find((x) => String(x.id) === planId);
+  const aMano = alcanzados.filter((p) => esAMano(p, plan?.id ?? null)).length;
   const sinCosto = perfumes.length - conCosto.length;
   const forma = formas?.find((f) => f.id === formaId);
   const listo = alcanzados.length > 0 && (igualar ? !!forma : esBanda ? margenBanda > 0 : valor > 0);
@@ -180,6 +185,7 @@ export default function AplicarATodos({
       texto:
         `Todos quedan con ${texto}` +
         (formas && !igualar ? `, medido contra ${forma ? `"${forma.nombre}"` : "la forma de pago que menos deja"}` : "") +
+        (planes ? (plan ? `, en ${plan.nombre}` : `, en todos los planes (${planes.map((x) => x.nombre).join(", ")})`) : "") +
         ". " +
         (igualar ? "La comisión y el envío gratis salen de tu ganancia, así que en Tiendanube vas a ganar menos que vendiendo directo. " : "") +
         (reparto
@@ -202,9 +208,11 @@ export default function AplicarATodos({
             ? { igualarDirecto: true, formaId }
             : esBanda
               ? { banda }
-              : tipo === "margen"
-                ? { margen: valor / 100, formaId: formaId || null }
-                : { ganancia: valor, formaId: formaId || null }
+              : {
+                  ...(tipo === "margen" ? { margen: valor / 100 } : { ganancia: valor }),
+                  formaId: formaId || null,
+                  ...(planes ? { plan: plan?.id ?? null } : {}),
+                }
         ),
     });
 
@@ -291,6 +299,26 @@ export default function AplicarATodos({
             {formas.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {planes && (
+        <label className="block">
+          <span className="k-col mb-1 block" style={{ color: "var(--humo)" }}>
+            En qué plan
+          </span>
+          <select
+            value={plan ? planId : ""}
+            onChange={(e) => setPlanId(e.target.value)}
+            className="rounded-[3px] border px-2 py-[6px] text-[12.5px]"
+            style={{ borderColor: "var(--linea)", background: "var(--papel)", color: "var(--tinta)" }}
+          >
+            <option value="">Todos los planes</option>
+            {planes.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.nombre}
               </option>
             ))}
           </select>

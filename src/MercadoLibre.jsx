@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { urlFoto } from "./almacenamiento";
-import { analisisDePrecio, margenesDePlanes, planesPublicables, preciosDePlanes } from "./precios";
+import { analisisDePrecio, objetivosML, planesPublicables, preciosDePlanes, resultadoDeCanal } from "./precios";
+import AplicarATodos from "./AplicarATodos";
 import { SelectorRedondeo } from "./TiendaNube";
 import { NumberCell } from "./NumberCell";
 import { pctSinMiles as pctCorto } from "./numeros";
@@ -16,6 +17,7 @@ import {
   estadoML,
   leerPromocionesML,
   leerPublicacionesML,
+  leerReferenciasML,
   nombreDePlan,
   nombreDeTipoPromo,
   pedirAutorizacionML,
@@ -55,7 +57,7 @@ const RELEER_TRAS_ACTUALIZAR = 10000;
 const columnasDeML = (planes) =>
   [
     "52px minmax(200px,1fr) 100px 100px",
-    planes.map(() => "112px 88px 100px 104px").join(" "),
+    planes.map(() => "112px 88px 112px 104px").join(" "),
   ].join(" ");
 
 
@@ -65,6 +67,7 @@ export default function MercadoLibre({
   onAjustes,
   onCambiar,
   onSoltarMargenML,
+  onFijarObjetivoML,
   onStockBase,
   onConfirmar,
 }) {
@@ -77,6 +80,7 @@ export default function MercadoLibre({
      No se guardan en el catálogo: viven en ML y se leen en vivo, igual que el
      stock de los canales. */
   const [promos, setPromos] = useState(null);
+  const [referencias, setReferencias] = useState({ referencias: {}, competencia: {} });
   const [avisoPromos, setAvisoPromos] = useState("");
   const [soloPromo, setSoloPromo] = useState(false);
   // Se sube de a uno para volver a preguntarle las promos a ML después de tocar una.
@@ -210,6 +214,28 @@ export default function MercadoLibre({
       vigente = false;
     };
   }, [cuenta?.conectado, idsVinculados, recargaPromos]);
+
+  /* Lo que ML dice del precio (referencia y competencia en catálogo). Solo
+     lectura y con la misma clave que las promos: cambia al vincular, no al
+     tipear. Se relee junto con las promos (después de mandar precios). */
+  const idsCatalogo = useMemo(
+    () => [...new Set(perfumes.flatMap((p) => Object.values(vinculosCatalogoDe(p))))].sort().join(","),
+    [perfumes]
+  );
+  useEffect(() => {
+    if (!cuenta?.conectado || (!idsVinculados && !idsCatalogo)) return undefined;
+    let vigente = true;
+    leerReferenciasML(idsVinculados ? idsVinculados.split(",") : [], idsCatalogo ? idsCatalogo.split(",") : [])
+      .then((r) => vigente && setReferencias({ referencias: r.referencias ?? {}, competencia: r.competencia ?? {} }))
+      .catch(() => {
+        /* Es información de más: si falla, la pestaña sigue igual. */
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [cuenta?.conectado, idsVinculados, idsCatalogo, recargaPromos]);
+  const hayReferencias =
+    Object.values(referencias.referencias).some((x) => x.aplica) || Object.keys(referencias.competencia).length > 0;
 
   /* La promo vigente de cada plan, por perfume. Sale del vínculo guardado. */
   const promosDePerfume = useMemo(() => {
@@ -439,7 +465,7 @@ export default function MercadoLibre({
           <h2 className="k-rotulo mb-1">Mercado Libre</h2>
           <p className="text-[12.5px]" style={{ color: "var(--humo)" }}>
             {seccion === "precios"
-              ? "Un precio por plan de pago: cada plan es una publicación aparte. El nombre, la foto y el costo se cargan en el catálogo."
+              ? "Un precio por plan de pago: cada plan es una publicación aparte. Escribí el precio, el margen o la ganancia en pesos que querés y los otros dos salen solos. El nombre, la foto y el costo se cargan en el catálogo."
               : seccion === "ventas"
               ? "Lo vendido en Mercado Libre y lo que dejó, con la comisión y el envío que cobró ML y el costo de cada perfume cuando se vendió. Solo lectura."
               : "Las campañas a las que ML te invita y qué te deja cada perfume si entra, antes de aceptar nada. Solo lectura."}
@@ -533,6 +559,16 @@ export default function MercadoLibre({
       {/* Escrito y no en un `title`: con una campaña co-fondeada lo que paga el
           comprador y lo que te llega son dos números distintos, y si no se dice
           la columna parece mal calculada. */}
+      {/* Escrito y no en un `title`: sin esto "sugiere" se lee como un precio
+          de la app. */}
+      {seccion === "precios" && hayReferencias && (
+        <p className="mb-4 text-[12.5px]" style={{ color: "var(--humo)" }}>
+          Debajo de cada publicación: <strong>sugiere</strong> es el precio de referencia que calcula Mercado Libre
+          comparando con publicaciones parecidas, y al lado lo que te dejaría ese precio. En las de catálogo,{" "}
+          <strong>gana / pierde</strong> es la competencia (debajo de "cat.") por la página del producto y a qué precio ganarías. Solo
+          se muestra: no cambia ningún precio.
+        </p>
+      )}
       {seccion === "precios" && enPromo > 0 && (
         <p className="mb-4 text-[12.5px]" style={{ color: "var(--humo)" }}>
           Hay {enPromo === 1 ? "un perfume" : `${enPromo} perfumes`} con promoción en Mercado Libre. En las
@@ -544,10 +580,34 @@ export default function MercadoLibre({
       {seccion === "ventas" ? (
         <VentasML perfumes={perfumes} cuenta={cuenta} />
       ) : seccion === "promociones" ? (
-        <PromocionesML perfumes={perfumes} ajustes={ajustes} cuenta={cuenta} onConfirmar={onConfirmar} />
+        <PromocionesML
+          perfumes={perfumes}
+          ajustes={ajustes}
+          cuenta={cuenta}
+          onConfirmar={onConfirmar}
+          publicaciones={publicaciones}
+        />
       ) : (
         <>
           <AjustesML ajustes={ajustes} onAjustes={onAjustes} />
+
+          <AplicarATodos
+            perfumes={visibles}
+            filtrado={!!consulta.trim() || soloPromo}
+            planes={planes.map((id) => ({ id, nombre: nombreDePlan(id) }))}
+            onFijar={(ids, { margen, ganancia, plan }) =>
+              onFijarObjetivoML(ids, plan == null ? planes : [plan], { margen, ganancia })
+            }
+            onConfirmar={onConfirmar}
+            esAMano={(p, plan) => {
+              // A mano de verdad: con un precio puesto que se va a pisar.
+              const objetivos = objetivosML(p);
+              const precios = preciosDePlanes(p);
+              return (plan == null ? planes : [plan]).some((x) => !objetivos[x] && Number(precios[x]) > 0);
+            }}
+            zona="var(--zona-ml)"
+            avisoFinal={'No se manda nada a Mercado Libre: después usá "Actualizar precios en ML".'}
+          />
 
           {panel && (
             <PanelActualizar {...panel} onCerrar={() => setPanel(null)} onTerminado={releerTrasActualizar} />
@@ -601,8 +661,10 @@ export default function MercadoLibre({
                       planes={planes}
                       columnas={columnas}
                       promosPorPlan={promosDePerfume.get(p.id)}
+                      referencias={referencias}
                       onCambiar={onCambiar}
                       onSoltarMargenML={onSoltarMargenML}
+                      onFijarObjetivoML={onFijarObjetivoML}
                       conectado={!!cuenta?.conectado}
                       publicaciones={publicaciones}
                       pubPorId={pubPorId}
@@ -779,8 +841,10 @@ function FilaML({
   planes,
   columnas,
   promosPorPlan: promosDePlanes,
+  referencias,
   onCambiar,
   onSoltarMargenML,
+  onFijarObjetivoML,
   conectado,
   publicaciones,
   pubPorId,
@@ -805,24 +869,49 @@ function FilaML({
   });
   const sinCosto = !(Number(perfume.costo) > 0);
 
-  const cifra = (contenido, { fondo, color, titulo, fuerte, debajo }) => (
+  const cifra = (contenido, { fondo, color, titulo }) => (
     <div className="px-2 text-right" style={{ background: fondo }} title={titulo}>
       <span
-        className={`k-num text-[13px] ${fuerte ? "font-semibold" : ""}`}
+        className="k-num text-[13px]"
         style={{ color: color ?? "var(--humo)" }}
       >
         {contenido}
       </span>
-      {debajo}
     </div>
   );
 
-  /* Clavar el margen de un plan: el precio de ESE plan pasa a salir de acá.
-     Los demás planes y la venta directa no se enteran. */
-  const ponerMargen = (plan, margen) =>
-    onCambiar(perfume.id, {
-      margenesML: { ...margenesDePlanes(perfume), [plan]: margen },
-    });
+  /* Fijar el margen o la ganancia en pesos de un plan: el precio de ESE plan pasa
+     a salir de ahí. Los demás planes y la venta directa no se enteran. */
+  const fijar = (plan, objetivo) => onFijarObjetivoML([perfume.id], [plan], objetivo);
+
+  // La marca ámbar del que manda, y la X para volver a poner el precio a mano.
+  const marca = { borderLeft: "3px solid var(--ambar)", background: "#FFFDF7" };
+  const botonSoltar = (x, que) => (
+    <button
+      type="button"
+      onClick={() => onSoltarMargenML(perfume.id, x.plan, x.precio)}
+      title={`Soltar ${que} y volver a poner el precio a mano`}
+      aria-label={`Soltar ${que} de ${nombreDePlan(x.plan)} de ${perfume.nombre}`}
+      className="absolute -right-0.5 -top-1.5 rounded-full bg-white p-0.5 transition"
+      style={{ color: "var(--humo)", boxShadow: "0 0 0 1px var(--linea)" }}
+    >
+      <X size={10} />
+    </button>
+  );
+
+  const tituloGanancia = (x) =>
+    (x.gananciaObjetivo != null && x.ganancia !== null
+      ? `Pediste ${pesos(x.gananciaObjetivo)} · con el precio redondeado quedan ${pesos(x.ganancia)}. `
+      : "") +
+    (x.ganancia === null
+      ? `Poné costo y precio para ver qué te deja en ${nombreDePlan(x.plan)}`
+      : `En ${nombreDePlan(x.plan)}, después de la comisión (${pctCorto(
+          x.comision
+        )}) y el envío de ML: ${pesos(x.ganancia)}.` +
+        (x.sugerido === null
+          ? ""
+          : ` Para igualar la venta directa habría que publicar ${pesos(x.sugerido)}.`)) +
+    (x.promo ? ` ${explicarPromo(x.promo)}` : "");
 
   /* Cada plan guarda su precio. Al escribir el mapa nuevo se deja de escribir el
      `precioML` viejo: su valor ya vive en `preciosML["1"]` y tener los dos sería
@@ -918,13 +1007,13 @@ function FilaML({
       })}
 
       {/* ---- Una publicación de Mercado Libre por plan ----
-           Mismo trato que la venta directa: precio y margen son un par, y con el
-           margen clavado el precio pasa a ser calculado. Cada plan se clava por
-           separado — podés tener 1 pago a mano y 6 cuotas clavado. */}
+           Mismo trato que la venta directa: con el margen o la ganancia fijados el
+           precio pasa a ser calculado. Cada plan se fija por separado — podés
+           tener 1 pago a mano y 6 cuotas con una ganancia fija. */}
       {r.ml.map((x) => (
         <Fragment key={x.plan}>
           <div className="flex items-center gap-1 px-1.5" style={{ background: "var(--zona-ml)" }}>
-            {x.margenObjetivo != null ? (
+            {x.margenObjetivo != null || x.gananciaObjetivo != null ? (
               <div className="flex-1 px-0.5 text-right">
                 <span className="k-num text-[13px] font-semibold" style={{ color: "var(--tinta)" }}>
                   {x.precio > 0 ? pesos(x.precio) : "—"}
@@ -969,56 +1058,43 @@ function FilaML({
             ) : (
               <NumberCell
                 value={+((x.margenObjetivo ?? x.margen ?? 0) * 100).toFixed(1)}
-                onChange={(v) => ponerMargen(x.plan, v / 100)}
+                onChange={(v) => fijar(x.plan, { margen: v / 100 })}
                 suffix="%"
                 className={x.margenObjetivo != null ? "font-semibold" : ""}
-                style={
-                  x.margenObjetivo != null
-                    ? { borderLeft: "3px solid var(--ambar)", background: "#FFFDF7" }
-                    : undefined
-                }
+                style={x.margenObjetivo != null ? marca : undefined}
               />
             )}
-            {x.margenObjetivo != null && (
-              <button
-                type="button"
-                onClick={() => onSoltarMargenML(perfume.id, x.plan, x.precio)}
-                title="Soltar el margen y volver a poner el precio a mano"
-                aria-label={`Soltar el margen de ${nombreDePlan(x.plan)} de ${perfume.nombre}`}
-                className="absolute -right-0.5 -top-1.5 rounded-full bg-white p-0.5 transition"
-                style={{ color: "var(--humo)", boxShadow: "0 0 0 1px var(--linea)" }}
+            {x.margenObjetivo != null && botonSoltar(x, "el margen")}
+          </div>
+          <div className="relative px-1.5" style={{ background: "var(--zona-ml)" }} title={tituloGanancia(x)}>
+            {sinCosto ? (
+              <div className="px-0.5 text-right">
+                <span className="k-num text-[13px]" style={{ color: "var(--humo-claro)" }}>
+                  —
+                </span>
+              </div>
+            ) : (
+              <NumberCell
+                value={Math.round(x.gananciaObjetivo ?? x.ganancia ?? 0)}
+                onChange={(v) => fijar(x.plan, { ganancia: v })}
+                suffix="$"
+                className="font-semibold"
+                style={{ color: colorGanancia(x.ganancia), ...(x.gananciaObjetivo != null ? marca : null) }}
+              />
+            )}
+            {x.gananciaObjetivo != null && botonSoltar(x, "la ganancia")}
+            {/* El número grande es siempre el del precio de lista: es el que
+                compara planes y el que usan el `=` y los objetivos fijados. La
+                promo va de renglón chico abajo: es lo que está pasando hoy. */}
+            {x.promo?.ganancia != null && (
+              <div
+                className="k-num text-right text-[10px] leading-tight"
+                style={{ color: x.promo.ganancia > 0 ? "var(--verde)" : "var(--oxido)" }}
               >
-                <X size={10} />
-              </button>
+                en promo {pesos(x.promo.ganancia)}
+              </div>
             )}
           </div>
-          {cifra(x.ganancia === null ? "—" : pesos(x.ganancia), {
-            fondo: "var(--zona-ml)",
-            color: colorGanancia(x.ganancia),
-            fuerte: true,
-            /* El número grande es siempre el del precio de lista: es el que
-               compara planes y el que usan el `=` y el margen clavado. La promo
-               va de renglón chico abajo, porque es lo que está pasando hoy. */
-            debajo:
-              x.promo?.ganancia == null ? null : (
-                <div
-                  className="k-num text-[10px] leading-tight"
-                  style={{ color: x.promo.ganancia > 0 ? "var(--verde)" : "var(--oxido)" }}
-                >
-                  en promo {pesos(x.promo.ganancia)}
-                </div>
-              ),
-            titulo:
-              (x.ganancia === null
-                ? `Poné costo y precio para ver qué te deja en ${nombreDePlan(x.plan)}`
-                : `En ${nombreDePlan(x.plan)}, después de la comisión (${pctCorto(
-                    x.comision
-                  )}) y el envío de ML: ${pesos(x.ganancia)}.` +
-                  (x.sugerido === null
-                    ? ""
-                    : ` Para igualar la venta directa habría que publicar ${pesos(x.sugerido)}.`)) +
-              (x.promo ? ` ${explicarPromo(x.promo)}` : ""),
-          })}
           <CeldaPublicacion
             perfume={perfume}
             plan={x.plan}
@@ -1026,6 +1102,21 @@ function FilaML({
             precioCatalogo={x.precio}
             itemId={vinculosDe(perfume)[x.plan]}
             itemCatalogo={vinculosCatalogoDe(perfume)[x.plan]}
+            referencias={referencias}
+            /* Lo que deja un precio en este plan: la misma cuenta que la columna
+               Ganancia, para poner al lado de lo que sugiere ML. */
+            gananciaA={(precio) =>
+              Number(perfume.costo) > 0
+                ? resultadoDeCanal({
+                    costo: Number(perfume.costo),
+                    precio,
+                    comision:
+                      (Number(ajustes.comisionML) || 0) +
+                      (String(x.plan) === "1" ? 0 : Number(ajustes.cuotasML?.[x.plan]) || 0),
+                    envio: Number(ajustes.envioML) || 0,
+                  }).ganancia
+                : null
+            }
             conectado={conectado}
             publicaciones={publicaciones}
             pubPorId={pubPorId}

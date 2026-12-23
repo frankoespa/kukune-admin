@@ -106,6 +106,8 @@ export function CeldaPublicacion({
   precioCatalogo,
   itemId,
   itemCatalogo,
+  referencias,
+  gananciaA,
   conectado,
   publicaciones,
   pubPorId,
@@ -113,7 +115,7 @@ export function CeldaPublicacion({
   onVincular,
   onStock,
 }) {
-  const comunes = { perfume, plan, precioCatalogo, conectado, publicaciones, pubPorId, usadas, onVincular, onStock };
+  const comunes = { perfume, plan, precioCatalogo, conectado, publicaciones, pubPorId, usadas, onVincular, onStock, referencias, gananciaA };
   // Si la normal ya tiene el precio de la app y la de catálogo no, es que ML
   // todavía no la sincronizó: no es un error.
   const normal = itemId ? pubPorId.get(itemId) : null;
@@ -126,6 +128,95 @@ export function CeldaPublicacion({
         <BotonPublicacion tipo="catalogo" itemId={itemCatalogo} normalAlDia={normalAlDia} {...comunes} />
       )}
     </div>
+  );
+}
+
+/* Lo que ML dice del precio de esta publicación, en renglones chicos:
+   · De catálogo: si gana la página del producto y a qué precio ganaría.
+   · Si no (o si en catálogo no hay competencia), la referencia de precio.
+   Al lado, lo que dejaría ese precio en este plan: verde u óxido como la
+   ganancia. Nada de esto toca precios. */
+const ESTADO_COMPETENCIA = {
+  winning: { texto: "gana", color: "var(--verde)" },
+  sharing_first_place: { texto: "comparte 1°", color: "var(--humo)" },
+  competing: { texto: "pierde", color: "var(--oxido)" },
+  listed: { texto: "no compite", color: "var(--oxido)" },
+};
+const RAZONES = {
+  reputation_below_threshold: "tu reputación no alcanza para ganar",
+  item_reputation_below_threshold: "la publicación no tiene reputación suficiente",
+  winner_has_better_reputation: "el ganador tiene mejor reputación",
+  item_paused: "está pausada",
+  shipping_mode: "tu forma de envío es peor que la del ganador",
+  manufacturing_time: "tiene tiempo de fabricación",
+  non_trusted_seller: "ML te marca como vendedor no confiable",
+  item_not_opted_in: "no está en catálogo",
+};
+
+function LoQueDiceML({ itemId, deCatalogo, referencias, gananciaA }) {
+  const comp = deCatalogo ? referencias?.competencia?.[itemId] : null;
+  const ref = referencias?.referencias?.[itemId];
+  // Sin truncar: cortado, "sugiere $82.4…" no dice nada. Por eso van en
+  // renglones cortos (la columna tiene ~90px).
+  const renglon = "k-num block px-1 text-right text-[10px] leading-tight";
+  const deja = (precio, titulo) => {
+    const g = gananciaA ? gananciaA(precio) : null;
+    if (g == null) return null;
+    return (
+      <span className={renglon} style={{ color: g > 0 ? "var(--verde)" : "var(--oxido)" }} title={titulo}>
+        deja {pesos(g)}
+      </span>
+    );
+  };
+
+  if (comp) {
+    const e = ESTADO_COMPETENCIA[comp.estado] ?? { texto: comp.estado, color: "var(--humo)" };
+    const ganaYa = comp.estado === "winning";
+    const titulo = [
+      ganaYa
+        ? "Tu publicación gana la página del producto."
+        : comp.ganador?.precio
+        ? `Gana otra publicación a ${pesos(comp.ganador.precio)}.`
+        : "",
+      comp.paraGanar && !ganaYa ? `ML dice que ganarías a ${pesos(comp.paraGanar)}.` : "",
+      comp.oportunidades.length ? `Te daría más chances: ${comp.oportunidades.join(", ")}.` : "",
+      comp.razones.length ? `No compite porque: ${comp.razones.map((r) => RAZONES[r] ?? r).join(", ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      <>
+        <span className={renglon} style={{ color: e.color }} title={titulo}>
+          {e.texto}
+        </span>
+        {!ganaYa && comp.paraGanar && (
+          <>
+            <span className={renglon} style={{ color: "var(--humo)" }} title={titulo}>
+              gana a {pesos(comp.paraGanar)}
+            </span>
+            {deja(comp.paraGanar, titulo)}
+          </>
+        )}
+      </>
+    );
+  }
+  if (!ref?.aplica) return null;
+  const titulo = `Precio de referencia de Mercado Libre, comparando con ${ref.comparadas} publicaciones parecidas${
+    ref.parecidas.length
+      ? `: ${ref.parecidas
+          .slice(0, 5)
+          .map((p) => `${pesos(p.precio)} (${p.vendidas} vendidas)`)
+          .join(", ")}`
+      : ""
+  }.`;
+  const igual = ref.estado === "no_benchmark_ok";
+  return (
+    <>
+      <span className={renglon} style={{ color: "var(--humo)" }} title={titulo}>
+        {igual ? "en la referencia" : `sugiere ${pesos(ref.sugerido)}`}
+      </span>
+      {!igual && deja(ref.sugerido, titulo)}
+    </>
   );
 }
 
@@ -146,6 +237,8 @@ function BotonPublicacion({
   onStock,
   normalAlDia = false,
   promo = null,
+  referencias = null,
+  gananciaA = null,
 }) {
   const [abierto, setAbierto] = useState(false);
   const boton = useRef(null);
@@ -233,6 +326,7 @@ function BotonPublicacion({
           {pausa.texto}
         </span>
       )}
+      {itemId && <LoQueDiceML itemId={itemId} deCatalogo={deCatalogo} referencias={referencias} gananciaA={gananciaA} />}
       {/* La promo que ML tiene puesta ahora. En humo: no es un error ni una
           ganancia, es a cuánto se está vendiendo hoy. El número de arriba sigue
           siendo el precio de lista, que es contra el que se compara el catálogo. */}

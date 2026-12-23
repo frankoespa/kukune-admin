@@ -781,6 +781,18 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   objetivo escrita como fracción del costo, no una fórmula nueva—, el precio se
   muestra sin caja y el `=` de ese plan desaparece: el precio ya lo manda el
   margen. Cada plan se clava por separado.
+- **En ML también se fija una ganancia en pesos, por plan** (pedido de Franco):
+  `gananciasML`, mapa gemelo de `margenesML` (`{"1": 25000}`; sin la clave =
+  como antes, sin migración). La celda Ganancia de cada plan es editable, y
+  escribir en una fija esa y suelta la otra **en ese plan**. `objetivosML(p)` en
+  `precios.js` dice qué manda en cada plan (la ganancia, si estuvieran las dos)
+  y el precio sale de `precioParaIgualar()`, sin fórmula nueva.
+  - `fijarObjetivoML(ids, planes, {margen | ganancia})` en `App.jsx` es el único
+    camino para fijar; lo usan las celdas y "Aplicar a todos".
+    `soltarMargenMLDelCatalogo` suelta cualquiera de los dos.
+  - **"Aplicar a todos"** también está en la pestaña ML (prop `planes` de
+    `AplicarATodos`): margen o ganancia fija, en un plan o en todos. Cambia el
+    catálogo; a ML se manda después con "Actualizar precios en ML".
 - Por eso **`resolverPreciosDelCatalogo(perfumes, ajustes)` necesita los
   ajustes**: sin la comisión, el envío y las cuotas no puede despejar el precio
   de un plan. Sigue devolviendo el mismo array si no cambió nada.
@@ -1745,8 +1757,45 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   a los `RELEER_TRAS_ACTUALIZAR` (10 s). Mientras la normal ya tiene el precio de
   la app y la de catálogo no, la de catálogo dice "sincronizando" en gris, no en
   óxido: no es un error. Antes había que recargar la página para verla al día.
+- **El precio de una de catálogo NO se lee de `/items`**: ahí `price` queda con
+  un número viejo aunque ML ya la haya sincronizado (07/12/2026: el Musamam
+  decía $114.400 en `/items` y $122.400 —el de la normal— en
+  `/items/<id>/sale_price`, con `/public/buybox/sync` en `SYNC`). La celda
+  quedaba "sincronizando" para siempre. `publicaciones()` en `vite-plugin-ml.js`
+  pisa `precioLista` con `regular_amount` y `precio` con `amount` de la API de
+  Precios, **solo para las de catálogo**; si no contesta, queda el de `/items`.
+  Antes de pensar que ML no sincronizó, mirar `sale_price`.
+- **Pero el de LISTA no sale de `regular_amount`** (21/12/2026): con una promo
+  activa, `regular_amount` de `/sale_price` es el precio de lista de cuando se
+  armó la promo y **queda congelado**. El 9PM Night Out subido a $140.600 seguía
+  en $137.400 (el de la promo NAVIDAD del 09/12) y la de catálogo quedaba
+  "sincronizando" aunque ML ya la había sincronizado. Ahora `precioLista` sale
+  del precio `type: "standard"` de `/items/<id>/prices`; `precio` sigue siendo
+  `amount` de `/sale_price` (lo que paga el comprador). `regular_amount` queda
+  solo de respaldo si `/prices` no contesta.
 - La celda "En ML" muestra el precio publicado: verde si coincide con el del
   catálogo, óxido si no (compara, no es ganancia).
+- **Lo que ML dice del precio** (pedido de Franco, 21/12/2026), solo lectura,
+  en renglones chicos debajo de cada publicación vinculada (`LoQueDiceML` en
+  `MLConexion.jsx`), con un párrafo arriba de la tabla que explica qué es:
+  - **Referencia de precios** ("mejor precio" del panel de ML):
+    `/suggestions/items/<MLA>/details`, solo para las que figuran en
+    `/suggestions/user/<id>/items` (las demás dan 404). "sugiere $X" y debajo
+    "deja $Y" con la misma cuenta que la columna Ganancia (`resultadoDeCanal`).
+    Las que ML marca `applicable_suggestion: false` no se muestran (la del
+    Tropical Vibe decía $168.264 comparando contra una sola).
+  - **Competencia en catálogo**: `/items/<MLA>/price_to_win?version=v2`, solo
+    en las de catálogo: "gana", "comparte 1°", "pierde" o "no compite", "gana a
+    $X" y lo que deja. En el `title`, el precio del ganador, lo que daría más
+    chances (Full, cuotas sin interés…) y por qué no compite.
+  - Un endpoint, `GET /api/ml/referencias?ids=&catalogo=`, con
+    `resumirReferencia` / `resumirCompetencia` puras en `vite-plugin-ml.js`.
+    Se pide con la misma clave que las promos (cambia al vincular, no al
+    tipear) y se relee con ellas. Si falla, no se muestra nada.
+  - Al 21/12/2026 la referencia de Tropical Vibe, Urban Elixir y 9PM estaba
+    **debajo del costo** (−$24.000 a −$28.000 de ganancia): competidores que
+    venden más barato de lo que le cuesta a Franco. La sugerencia de ML es para
+    vender, no para ganar.
 - **Una publicación que no se vende lo dice escrito** (pedido de Franco,
   01/12/2026): debajo del precio en la pestaña ML y debajo de las unidades
   "En ML" del catálogo. `pausaDePublicacion()` en `clienteML.js` lee `estado`
@@ -1893,6 +1942,14 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   te queda · margen · hoy sin promo · diferencia*, y arriba el total: cuánto
   cambia la ganancia por unidad si entran todas. Lo que no está vinculado o no
   tiene costo va aparte y **sin costo inventado**.
+- **La columna Lista es el precio de HOY de la publicación, no el de la
+  campaña.** El `original_price` de los ítems de una campaña queda congelado en
+  lo que valía la publicación al entrar: el 21/12/2026 el 9PM Night Out subido
+  a $140.600 seguía en $137.400 en NAVIDAD, y la columna no se movía. Ahora
+  `filasDeCampana(…, listas)` recibe el precio de lista leído de las
+  publicaciones (`precioListaDe`), que usan Lista y "Hoy sin promo"; el de la
+  campaña queda como `listaPromo` ("en la promo $X" debajo, si difiere) y
+  sigue siendo la base de lo que pone ML en una co-fondeada.
 - **En una campaña tradicional el precio lo pone el vendedor**, así que la celda
   es editable (arranca en el sugerido de ML, con el rango permitido debajo) y la
   ganancia se recalcula al tipear. En una co-fondeada el precio lo define ML y
@@ -2153,6 +2210,17 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   releen todas las normales (`/api/ml/publicaciones/estado`): "ya tiene los
   cambios", "sincronizando" (gris) y una segunda lectura a los 10 s; si sigue
   distinta, óxido.
+- **Medidas del paquete** (paso 3 del panel, pedido de Franco): los dos juegos
+  que ML tiene por publicación, **fábrica** (`PACKAGE_*`, la caja del perfume)
+  y **envío** (`SELLER_PACKAGE_*`, con el que se despacha y con el que ML
+  cotiza). Arrancan como están en ML (`medidasDesdeAtributos`, en cm y g,
+  convirtiendo mm/kg) y `cambiosDeActualizacion` suma a `atributos` solo las
+  que cambian; vaciar no borra. El server no cambió: ya mandaba los atributos
+  tal cual. Probado en la copia con ML falso: el PUT llevó
+  `[{"id":"PACKAGE_HEIGHT","value_name":"21 cm"},{"id":"SELLER_PACKAGE_WEIGHT",
+  "value_name":"700 g"}]`. **Sin confirmar con ML real si acepta cambiar las de
+  fábrica** (en la categoría figuraban como de ML; en el 9PM vienen con
+  `PACKAGE_DATA_SOURCE = SELLER`). El primer cambio real lo hace Franco.
 - El **nombre** (`family_name`) se traba si alguna del producto ya vendió: ML no
   deja cambiarlo. El Musamam real tiene 4 ventas.
 - Las piezas comunes con Publicar (carpeta y fotos, ficha, rótulos) viven en

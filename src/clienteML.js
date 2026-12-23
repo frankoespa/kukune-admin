@@ -54,6 +54,13 @@ export const leerVentasML = (desde, hasta) =>
 export const leerPromocionesML = (ids) =>
   pedir(`/promociones?${new URLSearchParams({ ids: (ids ?? []).join(",") })}`);
 
+/* Lo que ML dice del precio, solo lectura: la referencia de precio ("mejor
+   precio") de las que la tienen y la competencia de las de catálogo.
+   -> { referencias: {MLA: {estado, sugerido, aplica, comparadas, parecidas}},
+        competencia: {MLA: {estado, paraGanar, ganador, oportunidades, razones}} } */
+export const leerReferenciasML = (ids, catalogo) =>
+  pedir(`/referencias?${new URLSearchParams({ ids: (ids ?? []).join(","), catalogo: (catalogo ?? []).join(",") })}`);
+
 /* Las invitaciones a campañas (Black Friday, Cyber Monday y las demás).
    -> { campanas: [{ id, tipo, nombre, estado, coFondeada, desde, hasta, limite,
                      meliPct, vendedorPct, llevaPaga }], sinPermiso } */
