@@ -8,8 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 App React (Vite + Tailwind) que calcula costos y márgenes de perfumes para un
 negocio que vende en mano, en Mercado Libre y en Tiendanube (Argentina, en ARS).
 Nació como réplica de la hoja "AnalisisPedido" de un Excel —eso es hoy la **Mesa
-de precios**— y hoy son **seis pantallas**: Mesa de precios, Catálogo, Decants,
-Cajas, Mercado Libre y Tiendanube.
+de precios**— y hoy son **siete pantallas**: Mesa de precios, Catálogo, Decants,
+Cajas, Mercado Libre, Tiendanube y Resumen.
 
 ## Quién la usa
 - **Hoy, Franco y nadie más.** Conoce la app entera porque la fue pidiendo
@@ -1763,6 +1763,36 @@ automática es `npm run build`; el resto se comprueba a ojo en el navegador.
   **Falta** qué trae `merchant_cost` en un retiro en sucursal con envío gratis (hoy
   se toma 0).
 
+## Resumen (el tablero)
+- Pestaña **Resumen** (`vista === "resumen"`, `src/PestanaResumen.jsx`): las
+  ventas de ML y Tiendanube juntas, con gráficos y contra el período anterior.
+  Pedido de Franco, "llamativo, tipo Escalafy". **Solo lectura**: no escribe ni en
+  los canales ni en `datos/` (md5 igual al entrar).
+- **No tiene cuentas de ganancia propias**: `src/cuentasResumen.js` (pura, probada
+  desde Node) une las filas de `gananciasDeVentas` y `gananciasDeVentasTN` y las
+  suma. El total de los dos canales tiene que dar igual que las dos secciones Ventas.
+- Se traen **6 meses de una vez** (`MESES`) y cambiar de período no pide nada. Lo
+  leído se recuerda 10 minutos en el módulo (`recordado`), no en disco.
+- **El mes en curso se compara contra los mismos días del anterior**
+  (`periodoDe`): contra el mes entero daría "peor" hasta el 31. La línea gris del
+  gráfico sí muestra el mes anterior completo.
+- **Si un canal no se puede leer, el tablero sigue con el otro y lo dice arriba en
+  óxido**; en "Por canal" va "?" y no se dibuja la barra de reparto.
+- **"Para cuánto te alcanza"**: total en mano ÷ unidades vendidas en los últimos 30
+  días en los dos canales (`diasDeStock`). Solo frascos: los decants y las cajas no
+  tienen stock base. Con un canal sin leer o en infinito, "?". Las ventas en mano no
+  cuentan, así que el ritmo real puede ser mayor. Se monta después de las ventas
+  para no juntar pedidos a Tiendanube (tope de 2/s).
+- Afuera, y lo dice la pantalla: ventas en mano, publicidad y costos fijos.
+- Gráficos en `src/graficos.jsx`, SVG sin librería. `--canal-ml` y `--canal-tn`
+  están **verificados para daltonismo**: no cambiarlos a ojo. La línea acumulada va
+  en escalones (la ganancia salta el día que se vende). Un canal en pérdida cuelga
+  del cero en "Mes a mes".
+- Es la única pantalla que **entra en el celular** (consultar, no cargar): ahí la
+  cascada de "A dónde fue la plata" queda solo en números.
+- `src/fechasAR.js` (días en hora de Argentina) y `src/ventasConCobros.js` (órdenes
+  de Tiendanube con el cobro real de MP) se comparten con las secciones Ventas.
+
 ## Conexión con Mercado Libre
 - Pestaña **Mercado Libre** (`vista === "mercadolibre"`). Además de los precios
   por plan, vincula cada plan con su publicación real y le manda precio y stock.
@@ -2587,8 +2617,7 @@ veces por probar encima.
 - **Lo que quedó del estudio de Escalafy** (diciembre de 2026; tablero que suma
   ventas y anuncios de varios canales y resta costos). Franco eligió empezar por
   Ventas de Tiendanube. Lo que sigue, sin empezar:
-  - **Resumen** de ML + Tiendanube: ganancia del mes contra el anterior, ranking
-    por perfume y días de stock al ritmo de los últimos 30 días.
+  - ~~Resumen de ML + Tiendanube~~: hecho, ver "Resumen (el tablero)".
   - **Publicidad y costos fijos**: Franco paga anuncios en Meta. Empezar por el
     total mensual restado de la ganancia; por campaña exige saber qué anuncio trajo
     cada venta. Costos fijos: monotributo, packaging.

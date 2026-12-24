@@ -67,6 +67,11 @@
   --zona-decant: #d6ebe6; /* decants: verde agua, lejos del ámbar */
   --zona-decant-honda: #bedfd7;
 
+  /* Los canales cuando son una marca de un gráfico (las zonas son fondos). Este
+     par se distingue también con daltonismo; probarlo antes de cambiarlo. */
+  --canal-ml: #1c5fa8;
+  --canal-tn: #b77fd0;
+
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
   --sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
 }

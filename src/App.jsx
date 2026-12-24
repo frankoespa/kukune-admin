@@ -48,6 +48,7 @@ import { gananciaDeBanda, preciosDePlanes, resolverPrecios, resolverPreciosDelCa
 import { aplicarAVendibles, asignarTipo, nombreConMedida, pasesDeMedida, resolverDecantsDelCatalogo, soltarEnDecant } from "./cuentasDecant";
 import PestanaDecants from "./PestanaDecants";
 import PestanaCajas from "./PestanaCajas";
+import PestanaResumen from "./PestanaResumen";
 import { aplicarACajas, resolverCajas } from "./cuentasCaja";
 import { NumberCell } from "./NumberCell";
 import { ContextoBloqueo, useBloqueo } from "./bloqueo";
@@ -2365,6 +2366,7 @@ export default function App() {
                 ["cajas", "Cajas"],
                 ["mercadolibre", "Mercado Libre"],
                 ["tiendanube", "Tiendanube"],
+                ["resumen", "Resumen"],
               ].map(([id, texto]) => (
                 <button
                   key={id}
@@ -2557,6 +2559,8 @@ export default function App() {
           onConfirmar={setDialogo}
         />
       )}
+
+      {vista === "resumen" && <PestanaResumen perfumes={perfumesResueltos} ajustes={ajustesResueltos} />}
 
       {vista === "tiendanube" && (
         <PestanaTiendaNube

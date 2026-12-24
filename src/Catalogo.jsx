@@ -81,7 +81,7 @@ const fechaCorta = (iso) => (iso ? new Date(iso).toLocaleString("es-AR", { day: 
    Solo lectura, y si un canal no está conectado o falla, su columna queda en "no
    se sabe" y el resto del catálogo sigue andando igual: estas dos columnas son
    información al costado, no algo de lo que dependa la pantalla. */
-function useStockDeCanales(perfumes) {
+export function useStockDeCanales(perfumes) {
   const [publicaciones, setPublicaciones] = useState(null);
   const [productosTN, setProductosTN] = useState(null);
   /* Lo que ya se cambió desde acá y el canal aceptó, pisado sobre lo leído. Se

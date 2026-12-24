@@ -2,17 +2,14 @@ import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { urlFoto } from "./almacenamiento";
 import { ConVistaPrevia } from "./Catalogo";
+import { diaAR, ZONA } from "./fechasAR";
 
 /* ============================================================
    Lo que comparten las dos pantallas de ventas (VentasML y VentasTN): fechas en
    hora de Argentina, la barra del período y las celdas de sus tablas.
    ============================================================ */
 
-const ZONA = "America/Argentina/Buenos_Aires";
-
-// AAAA-MM-DD en hora de Argentina (en-CA formatea justo así).
-export const diaAR = (d) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: ZONA, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+export { diaAR };
 
 export const fechaCorta = (iso) =>
   iso

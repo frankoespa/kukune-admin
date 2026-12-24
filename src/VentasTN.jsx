@@ -2,12 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PlugZap, X } from "lucide-react";
 import { aNumero, pctSinMiles as pctCorto } from "./numeros";
 import { pesos } from "./Catalogo";
-import { leerPagosMP } from "./clienteML";
-import { leerVentasTN } from "./clienteTN";
-import { destinoDeOrden, gananciasDeVentasTN, idDePagoMP } from "./gananciasTN";
+import { gananciasDeVentasTN } from "./gananciasTN";
 import { conTasaAnterior, sinTasaAnterior } from "./historialTasas";
 import { BarraPeriodo, BOTON, Cifra, CifraTotal, colorGanancia, diaAR, Encabezado, fechaCorta, fechaLarga, FotoChica, rangoDe } from "./piezasVentas";
 import { ALTO_TABLA, anchoDeColumnas } from "./tabla";
+import { leerVentasTNConCobros } from "./ventasConCobros";
 
 /* ============================================================
    Ventas de Tiendanube y lo que dejaron. En la tienda es SOLO LECTURA. Lo único
@@ -23,7 +22,6 @@ import { ALTO_TABLA, anchoDeColumnas } from "./tabla";
 const COLUMNAS = "116px 52px minmax(190px,1fr) 172px 52px 100px 104px 88px 88px 104px 104px 72px";
 // fecha · producto · forma de pago · cant · ingreso · comisión · retención · envío · te queda
 const COLUMNAS_SUELTAS = "116px minmax(240px,1fr) 172px 52px 100px 104px 88px 88px 104px";
-const PAGOS_POR_PEDIDO = 100;
 
 const s = (n) => (n === 1 ? "" : "s");
 
@@ -42,18 +40,8 @@ export default function VentasTN({ perfumes, cuenta, ajustesTN, onAjustes, onRec
     setTrayendo(true);
     setError("");
     try {
-      const { ordenes, truncado } = await leerVentasTN(periodo.desde, periodo.hasta);
-      /* Lo que Mercado Pago descontó de verdad. Usa la conexión de ML: si no
-         está o no contesta, esas ventas quedan con la comisión calculada. */
-      const ids = [...new Set(ordenes.filter((o) => destinoDeOrden(o) === "cuenta").map(idDePagoMP).filter(Boolean))];
-      const pagosMP = {};
-      try {
-        for (let i = 0; i < ids.length; i += PAGOS_POR_PEDIDO)
-          Object.assign(pagosMP, await leerPagosMP(ids.slice(i, i + PAGOS_POR_PEDIDO)));
-      } catch {
-        /* calculadas */
-      }
-      if (mio === pedido.current) setDatos({ ordenes, truncado, pagosMP });
+      const leido = await leerVentasTNConCobros(periodo.desde, periodo.hasta);
+      if (mio === pedido.current) setDatos(leido);
     } catch (e) {
       if (mio !== pedido.current) return;
       // Sin datos viejos en pantalla: serían los de otro período.
